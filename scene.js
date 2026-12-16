@@ -1,0 +1,564 @@
+import * as THREE from 'three';
+import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+
+/* Ölçüler teknik resimden (mm): uyluk bandı 80 genişlik, merkezi patellanın ~150 üstü;
+   baldır bandı 60 genişlik, eklemin ~80 altı; elektronik cebi 70×50×15; IMU cebi 45×36×8;
+   bantlar arası kablo 350, 6 damar; cırt (dişi) uyluk 230×70, baldır 180×50. */
+const MM = .001;
+
+/* ---------- sahne ---------- */
+const cv = document.getElementById('stage');
+const R = new THREE.WebGLRenderer({ canvas:cv, antialias:true });
+R.setPixelRatio(Math.min(devicePixelRatio, 2));
+R.toneMapping = THREE.ACESFilmicToneMapping;
+R.outputColorSpace = THREE.SRGBColorSpace;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x101113);
+scene.fog = new THREE.Fog(0x101113, 5, 10);
+const cam = new THREE.PerspectiveCamera(30, 1, .05, 50);
+
+scene.add(new THREE.HemisphereLight(0xdfe6ee, 0x1a1b1e, .9));
+const key = new THREE.DirectionalLight(0xffffff, 2.3); key.position.set(-2, 3, 3); scene.add(key);
+const fill = new THREE.DirectionalLight(0xffffff, .6); fill.position.set(3, 1, 2); scene.add(fill);
+const rim = new THREE.DirectionalLight(0x00C8E0, 3.2); rim.position.set(2.5, 2, -3); scene.add(rim);
+const rim2 = new THREE.DirectionalLight(0x5B7EB1, 1.6); rim2.position.set(-3, 1, -2); scene.add(rim2);
+
+/* ---------- kumaş dokuları (prosedürel) ---------- */
+function heightTex(draw, size = 256) {
+  const c = document.createElement('canvas'); c.width = c.height = size; const x = c.getContext('2d');
+  x.fillStyle = '#000'; x.fillRect(0, 0, size, size); draw(x, size);
+  const h = x.getImageData(0, 0, size, size).data, n = x.createImageData(size, size), H = (i, j) => h[(((j + size) % size) * size + ((i + size) % size)) * 4] / 255;
+  for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) {
+    const dx = (H(i + 1, j) - H(i - 1, j)) * 2.2, dy = (H(i, j + 1) - H(i, j - 1)) * 2.2, l = Math.hypot(dx, dy, 1), k = (j * size + i) * 4;
+    n.data[k] = (-dx / l * .5 + .5) * 255; n.data[k + 1] = (dy / l * .5 + .5) * 255; n.data[k + 2] = (1 / l * .5 + .5) * 255; n.data[k + 3] = 255;
+  }
+  const c2 = document.createElement('canvas'); c2.width = c2.height = size; c2.getContext('2d').putImageData(n, 0, 0);
+  const t = new THREE.CanvasTexture(c2); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; return t;
+}
+const knitN = heightTex((x, S) => {                        // örme: V ilmekleri, 16 sütun × 24 sıra
+  const cw = S / 16, rh = S / 24;
+  for (let i = 0; i < 16; i++) for (let j = 0; j < 25; j++) for (const sg of [-1, 1]) {
+    const g = x.createRadialGradient(0, 0, 0, 0, 0, cw * .5);
+    g.addColorStop(0, '#fff'); g.addColorStop(1, 'rgba(255,255,255,0)');
+    x.save(); x.translate(i * cw + cw / 2 + sg * cw * .2, j * rh); x.rotate(sg * .55); x.scale(.55, 1.25);
+    x.fillStyle = g; x.beginPath(); x.arc(0, 0, cw * .5, 0, 7); x.fill(); x.restore();
+  }
+});
+const neoN = heightTex((x, S) => {                         // neopren yüz kumaşı: ince çapraz örgü
+  for (let i = -S; i < S * 2; i += 4) { x.strokeStyle = 'rgba(255,255,255,.5)'; x.lineWidth = 1.6; x.beginPath(); x.moveTo(i, 0); x.lineTo(i + S, S); x.stroke(); }
+});
+const loopN = heightTex((x, S) => {                        // cırt (dişi): rastgele halka dokusu
+  for (let k = 0; k < 2600; k++) { x.fillStyle = `rgba(255,255,255,${.25 + Math.random() * .6})`; x.beginPath(); x.arc(Math.random() * S, Math.random() * S, 1 + Math.random() * 2.2, 0, 7); x.fill(); }
+});
+function denimTex() {                                      // 3/1 dimi kot: çivit çözgü, beyaz atkı, düzensiz iplik
+  const S = 256, c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d');
+  x.fillStyle = '#2f4f7d'; x.fillRect(0, 0, S, S);
+  for (let i = 0; i < S; i += 4) { x.fillStyle = `rgba(${20 + Math.random() * 30},${40 + Math.random() * 30},${90 + Math.random() * 40},.35)`; x.fillRect(i, 0, 3, S); }   // çözgü iplikleri
+  x.lineWidth = 1.3;
+  for (let i = -S; i < S * 2; i += 5) { x.strokeStyle = 'rgba(210,222,240,.32)'; x.beginPath(); x.moveTo(i, S); x.lineTo(i + S * .5, 0); x.stroke(); }   // dimi çizgisi
+  for (let k = 0; k < 900; k++) { x.fillStyle = `rgba(230,236,245,${Math.random() * .25})`; x.fillRect(Math.random() * S, Math.random() * S, 1, 2 + Math.random() * 3); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; return t;
+}
+const denimN = heightTex((x, S) => { x.lineWidth = 2.2; for (let i = -S; i < S * 2; i += 5) { x.strokeStyle = 'rgba(255,255,255,.8)'; x.beginPath(); x.moveTo(i, S); x.lineTo(i + S * .5, 0); x.stroke(); } });
+const rep = (t, m) => { const c = t.clone(); c.needsUpdate = true; c.repeat.set(1 / m, 1 / m); return c; };
+const fabricMat = (color, nrm, tile, ns = .9) => new THREE.MeshPhysicalMaterial({ color, roughness:.92, sheen:1, sheenRoughness:.75, sheenColor:new THREE.Color(0x7d8590), normalMap:rep(nrm, tile), normalScale:new THREE.Vector2(ns, ns), side:THREE.DoubleSide });
+
+/* ---------- malzemeler ---------- */
+const skin = new THREE.MeshStandardMaterial({ color:0xb9bcc1, roughness:.5, metalness:.05 });
+const knit = fabricMat(0x2b2d31, knitN, .024, 1.1);       // 24 mm'de 16 ilmek sütunu
+const velcro_ = fabricMat(0x3b3d42, loopN, .02, 1.3); velcro_.polygonOffset = true; velcro_.polygonOffsetFactor = -2;
+const neo = fabricMat(0x202124, neoN, .012, .5);
+const stitch = new THREE.MeshStandardMaterial({ color:0x00C8E0, emissive:0x00C8E0, emissiveIntensity:.5, roughness:.5 });
+const led = new THREE.MeshStandardMaterial({ color:0x00C8E0, emissive:0x00C8E0, emissiveIntensity:1 });
+const cableM = new THREE.MeshStandardMaterial({ color:0x111214, roughness:.45 });
+const cloth = new THREE.MeshPhysicalMaterial({ vertexColors:true, roughness:.88, sheen:.8, sheenRoughness:.6, sheenColor:new THREE.Color(0x6a7079) });
+const tee = new THREE.MeshPhysicalMaterial({ color:0xE6E7E9, roughness:.92, sheen:.6, sheenRoughness:.7, sheenColor:new THREE.Color(0xffffff) });
+const denim = new THREE.MeshPhysicalMaterial({ vertexColors:true, map:rep(denimTex(), .03), normalMap:rep(denimN, .03), normalScale:new THREE.Vector2(.7, .7), roughness:.95, sheen:.7, sheenRoughness:.55, sheenColor:new THREE.Color(0x9fb6d6) });
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const Z = V(0, 0, 1);
+
+
+/* ---------- yardımcılar ---------- */
+const stage = new THREE.Group(); scene.add(stage);
+const wpos = o => o.getWorldPosition(new THREE.Vector3());
+const wq = o => o.getWorldQuaternion(new THREE.Quaternion());
+const inv = o => o.matrixWorld.clone().invert();
+function aim(A, b, c, target) {
+  A.g.updateMatrixWorld(true);
+  const cur = wpos(c).sub(wpos(b)).normalize();
+  const d = new THREE.Quaternion().setFromUnitVectors(cur, target.clone().normalize());
+  b.quaternion.copy(wq(b.parent).invert().multiply(d).multiply(wq(b)));
+  A.g.updateMatrixWorld(true);
+}
+const toW = (A, v) => v.clone().applyQuaternion(A.g.quaternion);
+function toBone(A, geo, bone) { A.g.updateMatrixWorld(true); geo.applyMatrix4(inv(bone)); return geo; }
+function attach(A, obj, bone) { A.g.updateMatrixWorld(true); obj.applyMatrix4(inv(bone)); bone.add(obj); return obj; }
+
+let dom, boneIdx = {}, garmentGeos, logoDecal, logoMat;
+
+/* uzuv yüzey profili: kemik ekseni boyunca, açıya göre deri yarıçapı (gergin bant) */
+function profile(A, a, b, from, to, rowsN = 24, N = 128) {
+  const Ap = wpos(A.bones[a]), ax = wpos(A.bones[b]).sub(Ap); ax.normalize();
+  const u = V(1, 0, 0).addScaledVector(ax, -ax.x).normalize(), v = new THREE.Vector3().crossVectors(ax, u);
+  const r = new Float32Array(rowsN * N), step = (to - from) / (rowsN - 1), ids = new Set([boneIdx[a], boneIdx[b]]);
+  // gerçek deri yüzeyi: kemik ekseninden dışarı ışın, uzvun o anki üçgenlerine
+  const idx = A.mesh.geometry.index.array, pos = [], P = new THREE.Vector3(), Q = new THREE.Vector3();
+  for (let f = 0; f < idx.length; f += 3) {
+    if (!ids.has(dom[idx[f]])) continue;
+    let ok = false; const tri = [];
+    for (let k = 0; k < 3; k++) { A.mesh.getVertexPosition(idx[f + k], P); tri.push(P.x, P.y, P.z); const al = Q.copy(P).sub(Ap).dot(ax); if (al > from - .03 && al < to + .03) ok = true; }
+    if (ok) pos.push(...tri);
+  }
+  const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  const limb = new THREE.Mesh(lg, new THREE.MeshBasicMaterial({ side:THREE.DoubleSide })), rc = new THREE.Raycaster();
+  for (let k = 0; k < rowsN; k++) for (let j = 0; j < N; j++) {
+    const ang = (j + .5) / N * Math.PI * 2, o = Ap.clone().addScaledVector(ax, from + k * step);
+    rc.set(o, u.clone().multiplyScalar(Math.cos(ang)).addScaledVector(v, Math.sin(ang))); rc.far = .15;
+    const h = rc.intersectObject(limb, false); if (h.length) r[k * N + j] = h[0].distance;
+  }
+  lg.dispose();
+  for (let k = 0; k < rowsN; k++) {
+    const row = r.subarray(k * N, k * N + N);
+    for (let pass = 0; pass < N; pass++) { let any = false; for (let j = 0; j < N; j++) if (!row[j]) { const l = row[(j + N - 1) % N], q = row[(j + 1) % N]; if (l || q) row[j] = l && q ? (l + q) / 2 : l || q; else any = true; } if (!any) break; }
+    for (let pass = 0; pass < 2; pass++) { const c = row.slice(); for (let j = 0; j < N; j++) row[j] = Math.max(c[j], (c[(j + N - 1) % N] + 2 * c[j] + c[(j + 1) % N]) / 4); }
+  }
+  // boş satırlar: komşu dolu satırlardan doğrusal ara değer
+  const full = []; for (let k = 0; k < rowsN; k++) if (r[k * N] > 0) full.push(k);
+  for (let k = 0; k < rowsN; k++) {
+    if (r[k * N] > 0 || !full.length) continue;
+    let a = full.filter(q => q < k).pop(), b = full.find(q => q > k); if (a === undefined) a = b; if (b === undefined) b = a;
+    const t = a === b ? 0 : (k - a) / (b - a);
+    for (let j = 0; j < N; j++) r[k * N + j] = r[a * N + j] * (1 - t) + r[b * N + j] * t;
+  }
+  // eksen boyunca: ±1 satır en büyük (deri asla dışarı taşmaz) + yumuşatma, sonra hiçbir yerde ham değerin altına inme
+  const raw = r.slice();
+  for (let j = 0; j < N; j++) for (let k = 0; k < rowsN; k++) r[k * N + j] = Math.max(raw[Math.max(0, k - 1) * N + j], raw[k * N + j], raw[Math.min(rowsN - 1, k + 1) * N + j]);
+  for (let pass = 0; pass < 2; pass++) for (let j = 0; j < N; j++) {
+    const c = []; for (let k = 0; k < rowsN; k++) c.push(r[k * N + j]);
+    for (let k = 0; k < rowsN; k++) r[k * N + j] = Math.max(raw[k * N + j], (c[Math.max(0, k - 1)] + 2 * c[k] + c[Math.min(rowsN - 1, k + 1)]) / 4);
+  }
+  const at = (al, ang) => {
+    const fk = Math.min(rowsN - 1.001, Math.max(0, (al - from) / step)), k = Math.floor(fk), tk = fk - k;
+    ang = ((ang % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+    const fj = ang / (Math.PI * 2) * N, j = Math.floor(fj) % N, tj = fj - Math.floor(fj), j2 = (j + 1) % N;
+    const r0 = r[k * N + j] * (1 - tj) + r[k * N + j2] * tj, r1 = r[(k + 1) * N + j] * (1 - tj) + r[(k + 1) * N + j2] * tj;
+    return r0 * (1 - tk) + r1 * tk;
+  };
+  const point = (al, ang, off) => { const rr = at(al, ang) + off; return Ap.clone().addScaledVector(ax, al).addScaledVector(u, Math.cos(ang) * rr).addScaledVector(v, Math.sin(ang) * rr); };
+  const dir = ang => u.clone().multiplyScalar(Math.cos(ang)).addScaledVector(v, Math.sin(ang));
+  return { at, point, dir };
+}
+function surface(pr, al0, al1, ang0, ang1, off, nr = 10, na = 96) {
+  const pos = [], idx = [], uv = [];
+  for (let i = 0; i <= nr; i++) for (let j = 0; j <= na; j++) {
+    const s = i / nr, t = j / na, al = al0 + (al1 - al0) * s, ang = ang0 + (ang1 - ang0) * t, p = pr.point(al, ang, off(s, t));
+    pos.push(p.x, p.y, p.z); uv.push((ang - ang0) * pr.at(al, ang), al - al0);
+  }
+  for (let i = 0; i < nr; i++) for (let j = 0; j < na; j++) { const a = i * (na + 1) + j, b = a + na + 1; idx.push(a, b, a + 1, b, b + 1, a + 1); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
+  return g;
+}
+function seam(pr, al, off) {
+  const pts = []; for (let j = 0; j < 160; j++) pts.push(pr.point(al, Math.PI * 2 * j / 160, off));
+  return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 200, .0008, 6, true);
+}
+// dikdörtgen cep: düz üst yüz, 5 mm yarıçaplı yuvarlak kenar
+const pocketOff = (W, H, T) => (s, t) => { const d = Math.min(s * H, (1 - s) * H, t * W, (1 - t) * W), e = Math.min(5 * MM, T), x = Math.min(1, d / e); return .003 + T * Math.sqrt(1 - (1 - x) * (1 - x)); };
+
+/* deriye yapıştır: her köşe en yakın deri noktalarının ağırlıklarını alır, kasla birlikte deforme olur */
+function skinify(A, geo, region, allow) {
+  const mesh = A.mesh, bones = mesh.skeleton.bones, inv0 = mesh.skeleton.boneInverses;
+  const SI = mesh.geometry.attributes.skinIndex, SW = mesh.geometry.attributes.skinWeight;
+  const cand = [], cp = [], P = new THREE.Vector3();
+  for (let i = 0; i < dom.length; i++) { if (!region(i)) continue; mesh.getVertexPosition(i, P); cand.push(i); cp.push(P.x, P.y, P.z); }
+  const pos = geo.attributes.position, n = pos.count, si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
+  const bm = bones.map((b, k) => new THREE.Matrix4().multiplyMatrices(b.matrixWorld, inv0[k]));
+  const M = new THREE.Matrix4(), T = new THREE.Matrix4(), v = new THREE.Vector3();
+  for (let q = 0; q < n; q++) {
+    v.fromBufferAttribute(pos, q);
+    const best = [[1e9, -1], [1e9, -1], [1e9, -1], [1e9, -1]];
+    for (let c = 0; c < cand.length; c++) {
+      const dx = cp[c * 3] - v.x, dy = cp[c * 3 + 1] - v.y, dz = cp[c * 3 + 2] - v.z, d = dx * dx + dy * dy + dz * dz;
+      if (d < best[3][0]) { best[3] = [d, cand[c]]; best.sort((a, b) => a[0] - b[0]); }
+    }
+    const acc = new Map();
+    for (const [d, vi] of best) { if (vi < 0) continue; const f = 1 / (Math.sqrt(d) + 1e-3); for (let k = 0; k < 4; k++) { const w = SW.getComponent(vi, k) * f; const b = SI.getComponent(vi, k); if (w && (!allow || allow.has(b))) acc.set(b, (acc.get(b) || 0) + w); } }
+    if (!acc.size) acc.set([...allow][0], 1);
+    const top = [...acc].sort((a, b) => b[1] - a[1]).slice(0, 4), tot = top.reduce((a, b) => a + b[1], 0);
+    M.set(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    top.forEach(([b, w], k) => { si[q * 4 + k] = b; sw[q * 4 + k] = w / tot; T.copy(bm[b]).multiplyScalar(w / tot); for (let e = 0; e < 16; e++) M.elements[e] += T.elements[e]; });
+    v.applyMatrix4(M.invert()); pos.setXYZ(q, v.x, v.y, v.z);
+  }
+  geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4)); geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
+  geo.computeVertexNormals();
+  return geo;
+}
+function skinned(A, geo, mat, region, allow) {
+  const m = new THREE.SkinnedMesh(skinify(A, geo, region, allow), mat); m.frustumCulled = false;
+  A.mesh.parent.add(m); m.bind(A.mesh.skeleton, new THREE.Matrix4()); return m;
+}
+
+/* bant: kumaş halka + iki sıra dikiş + cırt (dişi) + cep.  w, pocket, velcro mm cinsinden */
+function makeBand(A, { top, bottom, center, w, ang, pocket, velcro, led: hasLed }) {
+  const len = wpos(A.bones[bottom]).distanceTo(wpos(A.bones[top])), W = w * MM;
+  const al = typeof center === 'function' ? center(len) : len * center;
+  const pr = profile(A, top, bottom, al - W / 2 - .01, al + W / 2 + .01), bone = A.bones[top];
+  const ids = new Set([boneIdx[top], boneIdx[bottom]]), Ap = wpos(A.bones[top]), ax = wpos(A.bones[bottom]).sub(Ap).normalize(), P = new THREE.Vector3();
+  const region = i => { if (!ids.has(dom[i])) return false; A.mesh.getVertexPosition(i, P); return Math.abs(P.sub(Ap).dot(ax) - al) < W / 2 + .03; };
+  const geos = [[surface(pr, al - W / 2, al + W / 2, 0, Math.PI * 2, () => .0028, 8, 160), knit]];
+  for (const e of [-1, 1]) for (const d of [1.5, 3.5]) geos.push([seam(pr, al + e * (W / 2 - d * MM), .0035), stitch]);
+  const rM = pr.at(al, ang), [pw, ph, pt] = pocket.map(x => x * MM), half = pw / 2 / rM;
+  if (velcro) {                                            // cırt dişi: bantla aynı hizada, dikişlerin içinde
+    const [vw, vh] = velcro.map(x => x * MM), a2 = vw / 2 / rM, c2 = ang + half + 12 * MM / rM + a2;
+    geos.push([surface(pr, al - vh / 2, al + vh / 2, c2 - a2, c2 + a2, () => .0038, 6, 60), velcro_]);
+  }
+  geos.push([surface(pr, al - ph / 2, al + ph / 2, ang - half, ang + half, pocketOff(pw, ph, pt), 40, 70), neo]);
+  for (const [g, m] of geos) skinned(A, g, m, region, bottom.startsWith('foot') ? new Set([boneIdx[top]]) : ids);
+  const top3 = pr.point(al + ph * .2, ang, .003 + pt + .0004), n = pr.dir(ang);
+  let rings = [], pk = null;
+  if (hasLed) {
+    const l = new THREE.Mesh(new THREE.BoxGeometry(.012, .003, .0015), led); l.position.copy(top3); l.quaternion.setFromUnitVectors(Z, n); attach(A, l, bone);
+    const rg = new THREE.Group(); rg.position.copy(top3); rg.quaternion.setFromUnitVectors(Z, n); attach(A, rg, bone); pk = rg;
+    rings = [0, 1, 2].map(() => { const r = new THREE.Mesh(new THREE.RingGeometry(.04, .043, 64), new THREE.MeshBasicMaterial({ color:0x00C8E0, transparent:true, opacity:0, side:THREE.DoubleSide, depthWrite:false })); rg.add(r); return r; });
+  }
+  return { pr, al, ang, pk, rings, ph };
+}
+
+/* ---------- kıyafet geometrisi: bir kez, bağlanma pozunda ---------- */
+function garmentGeo(mesh, test, off, colorOf, snap) {
+  const geo = mesh.geometry, P = geo.attributes.position, N = geo.attributes.normal, idx = geo.index.array, sel = new Uint8Array(P.count);
+  const p = new THREE.Vector3(), n = new THREE.Vector3(), c = new THREE.Color();
+  for (let i = 0; i < P.count; i++) { p.fromBufferAttribute(P, i); sel[i] = test(i, p) ? 1 : 0; }
+  const keep = [], moved = new Map();
+  for (let f = 0; f < idx.length; f += 3) {
+    const t = [idx[f], idx[f + 1], idx[f + 2]], n = t.filter(i => sel[i]).length;
+    if (n === 3) { keep.push(...t); continue; }
+    if (!n || !snap) continue;
+    const sn = t.filter(i => !sel[i]).map(i => [i, snap(i, p.fromBufferAttribute(P, i).clone())]);
+    if (sn.every(([, q]) => q)) { sn.forEach(([i, q]) => moved.set(i, q)); keep.push(...t); }   // düz kesim: kenar köşeleri çizgiye taşınır
+  }
+  const pos = new Float32Array(P.count * 3), col = new Float32Array(P.count * 3), uvs = new Float32Array(P.count * 2);
+  for (let i = 0; i < P.count; i++) {
+    p.fromBufferAttribute(P, i); if (moved.has(i)) p.copy(moved.get(i)); n.fromBufferAttribute(N, i); p.addScaledVector(n, typeof off === 'function' ? off(i, p) : off); pos.set([p.x, p.y, p.z], i * 3);
+    c.set(colorOf(i, p, n)); col.set([c.r, c.g, c.b], i * 3);
+    const lx = p.x > 0 ? .09 : -.09; uvs[i * 2] = Math.atan2(p.z, p.x - lx) * .07; uvs[i * 2 + 1] = p.y;   // bacak etrafında silindirik
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', N.clone());
+  g.setAttribute('skinIndex', geo.attributes.skinIndex); g.setAttribute('skinWeight', geo.attributes.skinWeight);
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uvs, 2)); g.setIndex(keep); g.computeVertexNormals();
+  return g;
+}
+function logoTex() {                                      // yalnız ikon, beyaz tişört üstünde
+  const cvs = document.createElement('canvas'); cvs.width = 1024; cvs.height = 934;
+  const x = cvs.getContext('2d'), tex = new THREE.CanvasTexture(cvs); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+  const img = new Image(); img.onload = () => { x.drawImage(img, 0, 0, 1024, 934); tex.needsUpdate = true; };
+  img.src = 'logo.svg'; return tex;
+}
+
+/* ---------- egzersizler ---------- */
+// hip: gövde eğiminin ne kadarı kalçadan (menteşe), kalanı omurgadan
+const EX = {
+  squat: { calf:.62, thigh:1.2, lean:.6,  hip:.45, arms:'forward' },
+  rdl:   { calf:.12, thigh:.2,  lean:1.2, hip:.92, arms:'down' },
+  curl:  {},
+};
+function restore(A) { for (const [b, q] of A.base) b.quaternion.copy(q); A.bones.pelvis.position.copy(A.pelvisBase); A.g.updateMatrixWorld(true); }
+function rotW(A, b, axisW, ang) { b.quaternion.copy(wq(b.parent).invert().multiply(new THREE.Quaternion().setFromAxisAngle(axisW, ang)).multiply(wq(b))); A.g.updateMatrixWorld(true); }
+function legPose(A, s, cfg) {
+  const B = A.bones, a = s * cfg.calf, h = s * cfg.thigh, lat = toW(A, V(1, 0, 0));
+  rotW(A, B.pelvis, lat, s * cfg.lean * cfg.hip);           // kalça menteşesi
+  const plan = A.legs.map(L => {
+    const T = L.knee.distanceTo(L.hip), C = L.ank.distanceTo(L.knee);
+    const td = V((L.knee.x - L.hip.x) / T, -Math.cos(h), Math.sin(h)).normalize();
+    const cd = V((L.ank.x - L.knee.x) / C, -Math.cos(a), -Math.sin(a)).normalize();
+    const now = A.g.worldToLocal(wpos(B['thigh_' + L.s]));
+    return { L, td, cd, d: L.ank.clone().addScaledVector(cd, -C).addScaledVector(td, -T).sub(now) };
+  });
+  const d = plan[0].d.clone().add(plan[1].d).multiplyScalar(.5);
+  B.pelvis.position.add(toW(A, d).applyQuaternion(wq(B.pelvis.parent).invert()));
+  A.g.updateMatrixWorld(true);
+  rotW(A, B.spine_01, lat, s * cfg.lean * (1 - cfg.hip));   // kalan eğim omurgadan
+  for (const { L, td, cd } of plan) {
+    aim(A, B['thigh_' + L.s], B['calf_' + L.s], toW(A, td));
+    aim(A, B['calf_' + L.s], B['foot_' + L.s], toW(A, cd));
+    const f = B['foot_' + L.s];
+    f.quaternion.copy(wq(f.parent).invert().multiply(A.g.quaternion.clone().multiply(L.foot)));   // topuk yerde
+  }
+  if (cfg.arms === 'forward') {
+    const fw = Math.min(1, s * 1.15) * 1.4;
+    aim(A, B.upperarm_l, B.lowerarm_l, toW(A, V(.3 - s * .18, -Math.cos(fw), Math.sin(fw))));
+    aim(A, B.upperarm_r, B.lowerarm_r, toW(A, V(-.3 + s * .18, -Math.cos(fw), Math.sin(fw))));
+  } else {                                                   // dambıllar yere dik sarkar
+    for (const sd of ['l', 'r']) {
+      aim(A, B['upperarm_' + sd], B['lowerarm_' + sd], toW(A, V(sd == 'l' ? .1 : -.1, -1, .04)));
+      aim(A, B['lowerarm_' + sd], B['hand_' + sd], toW(A, V(sd == 'l' ? .03 : -.03, -1, .02)));
+    }
+  }
+}
+function pose(A, s, t) {
+  restore(A);
+  const B = A.bones;
+  if (A.ex === 'curl') {
+    const e = s * .28;                                       // tepe noktada dirsek hafif öne
+    for (const sd of ['l', 'r']) {
+      const x = sd == 'l' ? 1 : -1;
+      aim(A, B['upperarm_' + sd], B['lowerarm_' + sd], toW(A, V(x * .1, -Math.cos(e), Math.sin(e))));
+      B['lowerarm_' + sd].quaternion.slerpQuaternions(A.qDown[sd], A.qUp[sd], s);
+    }
+    rotW(A, B.spine_01, toW(A, V(1, 0, 0)), -s * .05);       // hafif geriye yaslanma
+  } else legPose(A, s, EX[A.ex]);
+  rotW(A, B.spine_02, toW(A, V(1, 0, 0)), Math.sin(t * 1.7) * .012);   // nefes
+  A.g.updateMatrixWorld(true);
+  if (A.cableMarks) {
+    const curve = new THREE.CatmullRomCurve3(A.cableMarks.map(wpos), false, 'centripetal');
+    if (A.cable) { A.cable.geometry.dispose(); A.cable.geometry = new THREE.TubeGeometry(curve, 48, .0021, 8); }
+    else { A.cable = new THREE.Mesh(new THREE.TubeGeometry(curve, 48, .0021, 8), cableM); scene.add(A.cable); }
+  }
+}
+
+/* ---------- sporcu ---------- */
+/* avuç kavrama: parmaklar bara sarılır, bar avucun içinde */
+function grip(A, sd) {
+  const B = A.bones, hand = B['hand_' + sd];
+  A.g.updateMatrixWorld(true);
+  const hp = wpos(hand), mid = wpos(B['middle_01_' + sd]), iw = wpos(B['index_01_' + sd]), pw = wpos(B['pinky_01_' + sd]);
+  const ax = mid.clone().sub(hp).normalize(), lat = iw.clone().sub(pw);
+  lat.addScaledVector(ax, -lat.dot(ax)).normalize();
+  const pn = new THREE.Vector3().crossVectors(ax, lat).normalize();
+  if (wpos(B['thumb_03_' + sd]).sub(hp).dot(pn) < 0) pn.negate();      // avuç tarafı = başparmağın olduğu taraf
+  // bükülme yönü: işaret parmağı ucu avuca yaklaşmalı
+  const i1 = B['index_01_' + sd], i2 = B['index_02_' + sd], q0 = i1.quaternion.clone(), p0 = wpos(i2);
+  rotW(A, i1, lat, .4); const sgn = wpos(i2).sub(p0).dot(pn) > 0 ? 1 : -1; i1.quaternion.copy(q0); A.g.updateMatrixWorld(true);
+  const lens = { index:[1.15, 1.45, 1.0], middle:[1.2, 1.5, 1.0], ring:[1.25, 1.5, 1.0], pinky:[1.3, 1.45, 1.0] };
+  for (const f in lens) ['01', '02', '03'].forEach((k, n) => { const b = B[`${f}_${k}_${sd}`]; if (b) rotW(A, b, lat, sgn * lens[f][n]); });
+  for (const [k, a] of [['02', .45], ['03', .6]]) { const b = B[`thumb_${k}_${sd}`]; if (b) rotW(A, b, ax, (sd == 'l' ? -1 : 1) * sgn * a); }
+  // dambıl: bar avuç ortasında, parmakların içinde
+  const c = hp.clone().addScaledVector(ax, mid.distanceTo(hp) * 1.02).addScaledVector(pn, .024);
+  const db = new THREE.Group(); db.position.copy(c); db.quaternion.setFromUnitVectors(V(0, 1, 0), lat);
+  db.add(new THREE.Mesh(new THREE.CylinderGeometry(.0135, .0135, .21, 20), iron));
+  for (const k of [-1, 1]) { const p = new THREE.Mesh(new THREE.CylinderGeometry(.048, .048, .045, 32), iron); p.position.y = k * .08; db.add(p); }
+  attach(A, db, hand);
+}
+function makeAthlete(root, d) {
+  const A = { ex: d.ex, g: new THREE.Group(), bones: {}, main: d.main };
+  stage.add(A.g); A.g.add(root);
+  root.traverse(c => { if (c.isBone && !A.bones[c.name]) A.bones[c.name] = c; if (c.isSkinnedMesh && c.visible) A.mesh = c; });
+  const B = A.bones; A.g.updateMatrixWorld(true);
+
+  // kıyafet: beyaz Zeval tişört (büyük logo), mavi kot, ayakkabı
+  const wear = (geo, mat) => { const m = new THREE.SkinnedMesh(geo, mat); m.frustumCulled = false; A.mesh.parent.add(m); m.bind(A.mesh.skeleton, new THREE.Matrix4()); };
+  wear(garmentGeos.shirt, tee); wear(d.ex === 'curl' ? garmentGeos.jeans : garmentGeos.jorts, denim); wear(garmentGeos.shoes, cloth);
+  const chest = new Set(['spine_01', 'spine_02', 'spine_03', 'clavicle_l', 'clavicle_r', 'neck_01'].map(n => boneIdx[n]));
+  const dm = skinned(A, new THREE.BufferGeometry().copy(logoDecal), logoMat, i => chest.has(dom[i])); dm.renderOrder = 2;
+
+  // duruş
+  const armOut = A.ex === 'curl' ? .1 : .34;
+  aim(A, B.upperarm_r, B.lowerarm_r, V(-armOut, -1, .02)); aim(A, B.upperarm_l, B.lowerarm_l, V(armOut, -1, .02));
+  aim(A, B.lowerarm_r, B.hand_r, V(-.2, -1, .3)); aim(A, B.lowerarm_l, B.hand_l, V(.2, -1, .3));
+  for (const s of ['l', 'r']) aim(A, B['thigh_' + s], B['calf_' + s], V(s == 'l' ? .05 : -.05, -1, 0));
+  if (A.ex === 'curl') {
+    A.qDown = {}; A.qUp = {};
+    for (const sd of ['l', 'r']) {
+      const x = sd == 'l' ? 1 : -1, fa = B['lowerarm_' + sd], hd = B['hand_' + sd];
+      aim(A, fa, hd, V(x * .04, -1, .12)); A.qDown[sd] = fa.quaternion.clone();
+      aim(A, fa, hd, V(x * .02, .62, .78)); A.qUp[sd] = fa.quaternion.clone();
+      fa.quaternion.copy(A.qDown[sd]);
+    }
+    A.g.updateMatrixWorld(true);
+  }
+  if (A.ex !== 'squat') { grip(A, 'l'); grip(A, 'r'); }
+
+  // Zeval bantları
+  A.bands = d.bands.map(bd => makeBand(A, bd));
+  A.rings = A.bands.flatMap(b => b.rings);
+  A.pod = A.bands[0].pk;
+  if (d.cable) {
+    const [t, c] = A.bands;
+    const mk = (bone, p) => { const o = new THREE.Object3D(); o.position.copy(p); return attach(A, o, B[bone]); };
+    A.cableMarks = [
+      mk('thigh_l', t.pr.point(t.al + t.ph / 2 + 3 * MM, t.ang, .004)),
+      mk('thigh_l', t.pr.point(t.al + 75 * MM, .15, .006)),
+      mk('calf_l', c.pr.point(c.al - 70 * MM, .1, .008)),
+      mk('calf_l', c.pr.point(c.al - c.ph / 2 - 3 * MM, c.ang, .004)),
+    ];
+  }
+
+  // temel poz
+  A.g.updateMatrixWorld(true);
+  A.base = new Map(); root.traverse(c => { if (c.isBone) A.base.set(c, c.quaternion.clone()); });
+  A.pelvisBase = B.pelvis.position.clone();
+  A.legs = ['l', 'r'].map(s => ({ s, hip: wpos(B['thigh_' + s]), knee: wpos(B['calf_' + s]), ank: wpos(B['foot_' + s]), foot: wq(B['foot_' + s]) }));
+  A.g.position.fromArray(d.pos); A.home = A.g.position.clone(); A.rot = d.rot;
+  return A;
+}
+
+/* ---------- yükleme ---------- */
+const athletes = [];
+const iron = new THREE.MeshStandardMaterial({ color:0x2a2c30, roughness:.4, metalness:.7 });
+new FBXLoader().load('model/zeval_atlet.fbx', async o => {
+  const { clone } = await import('three/addons/utils/SkeletonUtils.js');
+  let mesh;
+  o.traverse(c => { if (c.isSkinnedMesh && (!mesh || c.geometry.attributes.position.count > mesh.geometry.attributes.position.count)) mesh = c; });
+  o.traverse(c => { if (c.isSkinnedMesh && c !== mesh) c.visible = false; });
+  const g0 = mesh.geometry; g0.deleteAttribute('normal'); g0.deleteAttribute('uv');
+  mesh.geometry = mergeVertices(g0, 1e-5); mesh.geometry.computeVertexNormals();
+  mesh.material = skin; mesh.frustumCulled = false;
+  scene.add(o); o.updateMatrixWorld(true);
+  mesh.skeleton.pose(); mesh.bind(mesh.skeleton, new THREE.Matrix4());   // FBX'in Z-yukarı bağlama matrisi
+  o.updateMatrixWorld(true);
+  mesh.skeleton.bones.forEach((b, i) => { if (boneIdx[b.name] === undefined) boneIdx[b.name] = i; });
+  const SI = mesh.geometry.attributes.skinIndex, SW = mesh.geometry.attributes.skinWeight;
+  dom = new Int16Array(SI.count);
+  for (let i = 0; i < SI.count; i++) { let bi = 0, bw = -1; for (let k = 0; k < 4; k++) { const w = SW.getComponent(i, k); if (w > bw) { bw = w; bi = SI.getComponent(i, k); } } dom[i] = bi; }
+  const bn = {}; o.traverse(c => { if (c.isBone && !bn[c.name]) bn[c.name] = c; });
+  const nameOf = i => mesh.skeleton.bones[dom[i]].name;
+  const tAlong = (p, a, b) => { const P0 = wpos(bn[a]), ab = wpos(bn[b]).sub(P0); return p.clone().sub(P0).dot(ab) / ab.lengthSq(); };
+  const pelY = wpos(bn.pelvis).y;
+
+  const hem = pelY + .045;
+  const shirtTest = (i, p) => { const n = nameOf(i);
+    if (/spine|clavicle|pelvis/.test(n)) return p.y > hem;
+    if (/upperarm/.test(n)) return tAlong(p, n, n.replace('upper', 'lower')) < .34;
+    return false; };
+  garmentGeos = {
+    shirt: garmentGeo(mesh, shirtTest, (i, p) => .0085 + .0035 * Math.min(1, Math.max(0, (pelY + .17 - p.y) / .07)), () => 0xffffff, (i, p) => /spine|pelvis|thigh/.test(nameOf(i)) && p.y > hem - .05 ? (p.y = hem, p) : null),
+    jorts: garmentGeo(mesh, (i, p) => { const n = nameOf(i);   // bacak bantlı sporcular: kot şort (bant çıplak deriye)
+      if (n === 'pelvis' || /spine_01/.test(n)) return p.y < pelY + .1;
+      if (/thigh/.test(n)) return tAlong(p, n, n.replace('thigh', 'calf')) < .42;
+      return false; }, (i, p) => /thigh/.test(nameOf(i)) ? .012 : .008, (i, p, n) => { const k = .78 + .22 * Math.max(0, n.z) * Math.min(1, Math.max(0, (p.y - .35) / .4)); return new THREE.Color(k, k, k).getHex(); }),
+    jeans: garmentGeo(mesh, (i, p) => { const n = nameOf(i);
+      if (n === 'pelvis' || /spine_01/.test(n)) return p.y < pelY + .1;
+      return /thigh/.test(n) || (/calf/.test(n) && p.y > .085); }, (i, p) => { const n = nameOf(i); return /calf/.test(n) ? .016 + .01 * Math.max(0, .3 - p.y) : /thigh/.test(n) ? .013 : .009; }, (i, p, n) => { const k = .78 + .22 * Math.max(0, n.z) * Math.min(1, Math.max(0, (p.y - .35) / .4)); return new THREE.Color(k, k, k).getHex(); }),
+    shoes: garmentGeo(mesh, (i, p) => { const n = nameOf(i); return /foot|ball/.test(n) || (/calf/.test(n) && p.y < .1); }, .006,
+      (i, p) => p.y < .022 ? 0xF2F2F2 : (p.y < .03 ? 0x00C8E0 : 0x26282c)),
+  };
+  { // göğüs ortasında büyük logo: tişörte yansıtılmış çıkartma
+    const { DecalGeometry } = await import('three/addons/geometries/DecalGeometry.js');
+    const P = garmentGeos.shirt.attributes.position, p = new THREE.Vector3(); let c = null;
+    for (let i = 0; i < P.count; i++) { p.fromBufferAttribute(P, i); if (Math.abs(p.x) < .012 && Math.abs(p.y - 1.29) < .015 && p.z > 0 && (!c || p.z > c.z)) c = p.clone(); }
+    const tmp = new THREE.Mesh(garmentGeos.shirt); tmp.updateMatrixWorld(true);
+    logoDecal = new DecalGeometry(tmp, c, new THREE.Euler(0, 0, 0), V(.19, .19 * 934 / 1024, .16));
+    const pa = logoDecal.attributes.position, na = logoDecal.attributes.normal;
+    for (let i = 0; i < pa.count; i++) pa.setXYZ(i, pa.getX(i) + na.getX(i) * .0006, pa.getY(i) + na.getY(i) * .0006, pa.getZ(i) + na.getZ(i) * .0006);
+    logoMat = new THREE.MeshStandardMaterial({ map:logoTex(), transparent:true, roughness:.75, polygonOffset:true, polygonOffsetFactor:-4, depthWrite:false });
+  }
+  scene.remove(o);
+
+  /* sporcular: aynı sistem, farklı kas */
+  const defs = [
+    { ex:'squat', main:true, pos:[0, 0, 0], rot:-.75, cable:true, bands:[
+      { top:'thigh_l', bottom:'calf_l', center: len => len - 150 * MM, w:80, ang:.5, pocket:[70, 50, 15], velcro:[230, 70], led:true },   // ön uyluk
+      { top:'calf_l', bottom:'foot_l', center: () => 120 * MM, w:60, ang:.45, pocket:[45, 36, 8], velcro:[180, 50] } ] },
+    { ex:'curl', pos:[1.05, 0, -.35], rot:-.35, bands:[
+      { top:'upperarm_l', bottom:'lowerarm_l', center:.55, w:60, ang:Math.PI / 2 + .25, pocket:[45, 36, 10], velcro:[150, 50], led:true } ] },   // biseps
+    { ex:'rdl', pos:[-1.05, 0, -.35], rot:2.55, bands:[
+      { top:'thigh_l', bottom:'calf_l', center:.5, w:80, ang:-Math.PI / 2 - .35, pocket:[70, 50, 15], velcro:[230, 70], led:true } ] },     // arka uyluk
+  ];
+  stage.position.set(0, 0, 0); stage.updateMatrixWorld(true);
+  for (const d of defs) athletes.push(makeAthlete(clone(o), d));
+});
+
+/* ---------- kamera / boyut ---------- */
+let mobile = false;
+function size() {
+  const w = cv.clientWidth, h = cv.clientHeight;
+  R.setSize(w, h, false); cam.aspect = w / h;
+  mobile = w < 820;
+  cam.fov = mobile ? 40 : 30;
+  cam.updateProjectionMatrix();
+}
+addEventListener('resize', size); size();
+
+const floor = new THREE.Mesh(new THREE.CircleGeometry(3.2, 96), new THREE.MeshStandardMaterial({ color:0x141518, roughness:1 }));
+floor.rotation.x = -Math.PI / 2; floor.position.z = -.7; stage.add(floor);
+const grid = new THREE.PolarGridHelper(3.2, 16, 8, 96, 0x22252a, 0x1b1d21); grid.position.z = -.7; stage.add(grid);
+
+/* ---------- canlandırma: herkes aynı tekrarda, aynı yorgunlukta ---------- */
+const $ = id => document.getElementById(id);
+const st = $('st'), pct = $('pct'), barEl = $('bar'), wave = $('wave'), root = document.documentElement;
+let mx = 0, my = 0, last = performance.now();
+const buf = new Array(120).fill(0);
+addEventListener('pointermove', e => { mx = e.clientX / innerWidth - .5; my = e.clientY / innerHeight - .5; });
+const Q = new URLSearchParams(location.search), FIX = Q.has('s') ? +Q.get('s') : null, CLOSE = Q.get('cam');
+const WORK = 12, REST = 2.6;                              // ortak saat: yorgunluk ve uyarı herkes için aynı anda
+const G = { fat:.35, rest:0, buzz:false };
+const TEMPO = { squat:{ P:3.0, u:0 }, curl:{ P:2.3, u:.4 }, rdl:{ P:3.6, u:.75 } };   // her sporcu kendi ritminde
+const ease = x => x * x * (3 - 2 * x);
+function tempo(u) {                                        // iniş · alt bekleme · kalkış · üstte nefes
+  if (u < .45) return { s: ease(u / .45), act: .55 };
+  if (u < .52) return { s: 1, act: .3 };
+  if (u < .82) return { s: 1 - ease((u - .52) / .3), act: 1 };
+  return { s: 0, act: .12 };
+}
+function update(dt, t) {
+  if (G.rest > 0) { G.rest -= dt; G.fat = Math.max(0, G.fat - dt / REST); if (G.rest <= 0) G.fat = 0; }
+  else { G.fat = Math.min(1, G.fat + dt / WORK); if (G.fat >= 1) G.rest = REST; }
+  for (const A of athletes) {
+    const T = TEMPO[A.ex];
+    if (A.u === undefined) { A.u = T.u; A.s = 0; A.act = 0; }
+    if (G.rest > 0) { A.s += (0 - A.s) * Math.min(1, dt * 5); A.act = .05; A.u = T.u; continue; }   // uyarıda herkes bırakır
+    A.u = (A.u + dt / (T.P * (1 + G.fat * .45))) % 1;     // yoruldukça yavaşlar
+    const k = tempo(A.u); A.s = k.s; A.act = k.act;
+    if (G.fat > .6 && k.act === 1) A.s += Math.sin(t * 38 + T.u * 9) * .006 * G.fat;   // yorgun kalkışta titreme
+  }
+}
+
+const ledPos = new THREE.Vector3();
+function tick(now) {
+  const dt = Math.min(.05, (now - last) / 1000); last = now; const t = now / 1000;
+  update(dt, t);
+  stage.position.x = mobile ? .1 : 1.0;
+  stage.updateMatrixWorld(true);
+  const buzz = G.rest > .5;
+  for (const A of athletes) {
+    A.g.rotation.y = A.rot + mx * .2;
+    A.g.position.set(A.home.x * (mobile ? .62 : 1), 0, A.home.z * (mobile ? 3 : 1));
+    pose(A, FIX !== null ? FIX : A.s, t);
+    const k = (REST - G.rest) * 2.2;
+    A.rings.forEach((r, i) => { const q = (k + i * .33) % 1; r.scale.setScalar(1 + q * 2.2); r.material.opacity = buzz ? .9 * (1 - q) : 0; });
+  }
+  // HUD
+  for (let i = 0; i < 3; i++) {
+    const M0 = athletes.find(A => A.main), amp = (.2 + G.fat * .6) * (M0 ? M0.act : 0);
+    buf.push((Math.random() * 2 - 1) * amp * (Math.sin(now * (.06 - G.fat * .03) + i) * .3 + .7)); buf.shift();
+  }
+  wave.setAttribute('d', buf.map((v, i) => (i ? 'L' : 'M') + (i * 300 / 119).toFixed(1) + ' ' + (27 - v * 24).toFixed(1)).join(''));
+  const p = Math.round(G.fat * 100);
+  pct.textContent = '%' + p; barEl.style.width = p + '%';
+  const label = G.rest > 0 ? 'Dinlen' : G.fat > .6 ? 'Yoruluyor' : 'Dinç';
+  if (st.textContent !== label) { st.textContent = label; st.classList.toggle('warn', label === 'Dinlen'); }
+  led.emissiveIntensity = buzz ? 2.5 + Math.sin(now * .03) * 1.5 : .9;
+
+  // tüm ekran titreşimi: dalga ana sporcunun modülünden çıkar
+  if (buzz !== G.buzz) {
+    G.buzz = buzz; root.classList.toggle('buzz', buzz);
+    if (buzz && navigator.vibrate && navigator.userActivation && navigator.userActivation.hasBeenActive) navigator.vibrate([90, 60, 90, 60, 90, 60, 220]);
+  }
+  const main = athletes.find(A => A.main);
+  if (main && buzz) {
+    main.pod.getWorldPosition(ledPos); ledPos.project(cam);
+    const r = cv.getBoundingClientRect();
+    root.style.setProperty('--bx', ((ledPos.x * .5 + .5) * r.width + r.left) + 'px');
+    root.style.setProperty('--by', ((-ledPos.y * .5 + .5) * r.height + r.top) + 'px');
+  }
+
+  const tx = stage.position.x;
+  if (CLOSE) {
+    const A = athletes[+CLOSE] || athletes[0];
+    if (A) { const pp = A.g.getWorldPosition(new THREE.Vector3()), y = +(Q.get('y') || .6), d = +(Q.get('d') || .8), sx = +(Q.get('x') || .35);
+      cam.position.set(pp.x + d * sx, y + .05, pp.z + d); cam.lookAt(pp.x + +(Q.get('ox') || 0), y, pp.z); }
+  } else if (mobile) {
+    cam.position.set(tx + mx * .1, 1.55, 6.3); cam.lookAt(tx, 1.3, -.5);
+  } else {
+    cam.position.set(tx - .65 + mx * .15, 1.3 - my * .1, 7.6); cam.lookAt(tx - 1.5, .88, -.3);
+  }
+  R.render(scene, cam);
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+
+/* ---------- reveal ---------- */
+const io = new IntersectionObserver(es => es.forEach(e => e.isIntersecting && (e.target.classList.add('in'), io.unobserve(e.target))), { threshold:.15 });
+document.querySelectorAll('.rv').forEach(el => io.observe(el));

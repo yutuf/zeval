@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zeval · Yorgunluğu sakatlıktan önce gör</title>
+<meta name="description" content="Zeval, kas yorgunluğunu sEMG ile ölçüp sakatlıktan önce uyaran, yıkanabilir tekstil giyilebilir cihaz.">
+<meta name="theme-color" content="#101113">
+<link rel="icon" href="logo-acik.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700;800&family=Michroma&family=Inter:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root { --bg:#101113; --s1:#17181b; --line:#26282c; --ink:#F2F2F2; --ink2:#a9adb3; --cam:#00C8E0; --celik:#5B7EB1; --gri:#3A3A3A; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  html { background:var(--bg); color:var(--ink); }
+  body { font-family:Inter,system-ui,sans-serif; font-size:16px; line-height:1.55; -webkit-font-smoothing:antialiased; overflow-x:hidden; }
+  a { color:inherit; text-decoration:none; }
+  .disp { font-family:Unbounded,sans-serif; font-weight:800; letter-spacing:-.01em; line-height:.98; text-transform:uppercase; }
+  .mono { font-family:Michroma,sans-serif; text-transform:uppercase; letter-spacing:.18em; font-size:11px; }
+  .c { color:var(--cam); }
+  .w { width:min(1240px, 100% - 48px); margin:0 auto; }
+
+  /* nav */
+  .nav { position:fixed; inset:0 0 auto; z-index:10; padding:22px 0; }
+  .nav .w { display:flex; justify-content:space-between; align-items:center; }
+  .brand { display:flex; align-items:center; gap:10px; font-family:Unbounded; font-weight:700; letter-spacing:.06em; font-size:17px; }
+  .brand img { height:24px; }
+
+  /* hero */
+  .hero { position:relative; height:100svh; min-height:640px; overflow:hidden; }
+  #stage { position:absolute; inset:0; width:100%; height:100%; display:block; }
+  .hero::after { content:""; position:absolute; inset:auto 0 0; height:30%; background:linear-gradient(transparent, var(--bg)); pointer-events:none; }
+  .hero .copy { position:absolute; left:0; right:0; top:50%; transform:translateY(-50%); z-index:2; pointer-events:none; }
+  .hero h1 { font-size:clamp(44px, 7.4vw, 112px); max-width:7.5em; }
+  .hero h1 span { display:block; }
+  .hero p { margin-top:26px; max-width:30ch; color:var(--ink2); font-size:18px; }
+  .side { position:absolute; right:22px; top:50%; transform:translateY(-50%) rotate(90deg); transform-origin:right center; z-index:2; color:#5d6168; white-space:nowrap; }
+
+  /* hud */
+  .hud { margin-top:30px; width:300px; background:rgba(23,24,27,.82); backdrop-filter:blur(10px); border:1px solid var(--line); border-radius:18px; padding:18px 20px 16px; }
+  .hud-top { display:flex; justify-content:space-between; align-items:center; color:var(--ink2); }
+  .st { font-family:Michroma; font-size:10px; letter-spacing:.14em; padding:6px 10px; border-radius:99px; background:#24262a; color:var(--ink2); transition:.3s; }
+  .st.warn { background:var(--cam); color:#03181c; }
+  .hud svg { width:100%; height:54px; display:block; margin:10px 0 6px; }
+  .big { display:flex; justify-content:space-between; align-items:baseline; }
+  .big b { font-family:Unbounded; font-weight:700; font-size:44px; line-height:1; }
+  .bar { height:4px; background:#24262a; border-radius:4px; margin-top:12px; overflow:hidden; }
+  .bar i { display:block; height:100%; width:0; background:linear-gradient(90deg,var(--celik),var(--cam)); }
+  .hud small { display:block; margin-top:10px; color:#6b6f76; font-size:11px; }
+
+  /* 3 adım */
+  section { padding:120px 0; }
+  .three { display:grid; grid-template-columns:repeat(3,1fr); border-top:1px solid var(--line); }
+  .three div { padding:36px 32px 8px 0; }
+  .three div + div { padding-left:32px; border-left:1px solid var(--line); }
+  .three .mono { color:var(--cam); }
+  .three h3 { font-size:clamp(26px,2.6vw,38px); margin:22px 0 14px; }
+  .three p { color:var(--ink2); max-width:32ch; }
+
+  .proof { display:grid; grid-template-columns:repeat(3,1fr); gap:16px; }
+  .proof div { background:var(--s1); border:1px solid var(--line); border-radius:20px; padding:30px; }
+  .proof b { display:block; font-family:Unbounded; font-weight:700; font-size:clamp(34px,3.6vw,52px); line-height:1; margin:26px 0 12px; }
+  .proof p { color:var(--ink2); font-size:14px; }
+  .proof .mono { color:#6b6f76; }
+
+  .muscles { display:grid; grid-template-columns:1fr 1.3fr; gap:48px; align-items:end; border-top:1px solid var(--line); padding-top:40px; }
+  .muscles h3 { font-size:clamp(28px,3vw,44px); margin-top:20px; }
+  .muscles p { color:var(--ink2); max-width:46ch; }
+  .muscles ul { list-style:none; display:flex; flex-wrap:wrap; gap:8px; margin-top:20px; }
+  .muscles li { font-family:Michroma; font-size:11px; letter-spacing:.12em; text-transform:uppercase; padding:9px 14px; border:1px solid var(--line); border-radius:99px; color:var(--ink2); }
+  .muscles li.on { border-color:var(--cam); color:var(--cam); }
+  footer { border-top:1px solid var(--line); padding:36px 0 44px; color:#6b6f76; font-size:13px; }
+  footer .w { display:flex; justify-content:space-between; align-items:center; gap:20px; flex-wrap:wrap; }
+
+
+  /* uyarı: tüm ekran titreşir, dalgalar modülden yayılır */
+  .buzzfx { position:fixed; inset:0; pointer-events:none; z-index:40; overflow:hidden; opacity:0; transition:opacity .25s; }
+  .buzzfx::before { content:""; position:absolute; inset:0; box-shadow:inset 0 0 120px rgba(0,200,224,.35); }
+  .buzzfx i { position:absolute; left:var(--bx,70%); top:var(--by,60%); width:0; height:0; border-radius:50%; border:2px solid rgba(0,200,224,.75); transform:translate(-50%,-50%); }
+  html.buzz .buzzfx { opacity:1; }
+  html.buzz .buzzfx i { animation:wave 1.05s cubic-bezier(.2,.7,.3,1) infinite; }
+  html.buzz .buzzfx i:nth-child(2) { animation-delay:.35s; }
+  html.buzz .buzzfx i:nth-child(3) { animation-delay:.7s; }
+  @keyframes wave { from { width:0; height:0; opacity:1; } to { width:260vmax; height:260vmax; opacity:0; } }
+  html.buzz body { animation:shake .08s linear infinite; }
+  @keyframes shake { 0%,100% { transform:translate(0,0); } 25% { transform:translate(2.5px,-1.5px); } 50% { transform:translate(-2px,2px); } 75% { transform:translate(1.5px,1px); } }
+  @media (prefers-reduced-motion: reduce) { html.buzz body { animation:none; } }
+  .rv { opacity:0; transform:translateY(24px); transition:opacity .8s, transform .8s cubic-bezier(.2,.8,.2,1); }
+  .rv.in { opacity:1; transform:none; }
+
+  @media (max-width:820px) {
+    .hero .copy { top:96px; transform:none; }
+    .hero p { font-size:16px; }
+    .hero h1 { font-size:10vw; }
+    .nav .mono { display:none; }
+    .side { display:none; }
+    .hud { display:none; }
+    .three, .proof, .muscles { grid-template-columns:1fr; }
+    .three div, .three div + div { padding:28px 0; border-left:0; border-top:1px solid var(--line); }
+    section { padding:80px 0; }
+  }
+</style>
+</head>
+<body>
+
+<div class="buzzfx" aria-hidden="true"><i></i><i></i><i></i></div>
+<header class="nav"><div class="w">
+  <a class="brand" href="#"><img src="logo-acik.svg" alt="">ZEVAL</a>
+  <span class="mono" style="color:#6b6f76">Giyilebilir kas sensörü</span>
+</div></header>
+
+<header class="hero">
+  <canvas id="stage" aria-label="Zeval bantlarıyla üç sporcu: squat (ön uyluk), biseps curl (kol), Romanian deadlift (arka uyluk)"></canvas>
+  <div class="copy"><div class="w">
+    <h1 class="disp"><span>Yorgunluğu</span><span class="c">sakatlıktan</span><span>önce gör.</span></h1>
+    <p>Kumaştaki elektrotlar kasın sinyalini okur. Kas yorulunca Zeval titrer.</p>
+    <div class="hud" aria-hidden="true">
+    <div class="hud-top"><span class="mono" style="letter-spacing:.12em;font-size:10px">Uyluk · sEMG</span><span class="st" id="st">Dinç</span></div>
+    <svg viewBox="0 0 300 54" preserveAspectRatio="none"><path id="wave" fill="none" stroke="#00C8E0" stroke-width="1.2"/></svg>
+    <div class="big"><span class="mono" style="font-size:10px;color:var(--ink2)">Yorgunluk</span><b id="pct">%0</b></div>
+    <div class="bar"><i id="bar"></i></div>
+    <small>Temsili canlandırma</small>
+  </div>
+  </div></div>
+  <span class="side mono">Zeval · sEMG · Yıkanabilir tekstil</span>
+</header>
+
+<section>
+  <div class="w three">
+    <div class="rv"><span class="mono">01 · Ölçer</span><h3 class="disp">Kumaştan okur.</h3><p>Bandın içindeki elektrotlar kasın elektriksel sinyalini alır. Jel yok, yapışkan yok.</p></div>
+    <div class="rv"><span class="mono">02 · Anlar</span><h3 class="disp">Cihazda karar verir.</h3><p>Düşük enerjili yapay zekâ modeli yorgunluğu kişiye göre tahmin eder.</p></div>
+    <div class="rv"><span class="mono">03 · Uyarır</span><h3 class="disp">Sakatlıktan önce.</h3><p>Modül titrer, antrenöre ya da fizyoterapiste bildirim gider. Bant yıkanır.</p></div>
+  </div>
+</section>
+
+<section style="padding-top:0">
+  <div class="w muscles rv">
+    <div><span class="mono c">Uyarlanabilir</span><h3 class="disp">Tek sistem,<br>farklı kaslar.</h3></div>
+    <div><p>Bant ölçüsü ve elektrot yerleşimi değişir, sistem aynı kalır.</p>
+    <ul><li class="on">Ön uyluk</li><li>Arka uyluk</li><li>Baldır</li><li>Kasık</li><li>Biseps</li><li>Triseps</li><li>Omuz</li></ul></div>
+  </div>
+</section>
+
+<section style="padding-top:0">
+  <div class="w proof">
+    <div class="rv"><span class="mono">Yayın</span><b>IEEE</b><p>HPEC 2026 bildirisi, IEEE Xplore'da.</p></div>
+    <div class="rv"><span class="mono">Doğruluk</span><b>%78</b><p>F1 skoru, modelin hiç görmediği kişilerde (LOSO).</p></div>
+    <div class="rv"><span class="mono">Enerji</span><b>~28×</b><p>Benzer doğrulukta daha az enerji. Analitik tahmin.</p></div>
+  </div>
+</section>
+
+<footer><div class="w">
+  <a class="brand" href="#"><img src="logo-acik.svg" alt="">ZEVAL</a>
+  <span>Yusuf Kerim Kaymakçı · Baykar Fen Lisesi · 2026</span>
+</div></footer>
+
+<script type="importmap">{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js", "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/" } }</script>
+<script type="module" src="scene.js?v=26"></script>
+</body>
+</html>
