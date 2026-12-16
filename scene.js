@@ -71,6 +71,7 @@ const velcro_ = fabricMat(0x3b3d42, loopN, .02, 1.3); velcro_.polygonOffset = tr
 const neo = fabricMat(0x202124, neoN, .012, .5);
 const stitch = new THREE.MeshStandardMaterial({ color:0x00C8E0, emissive:0x00C8E0, emissiveIntensity:.5, roughness:.5 });
 const led = new THREE.MeshStandardMaterial({ color:0x00C8E0, emissive:0x00C8E0, emissiveIntensity:1 });
+const elecMat = new THREE.MeshBasicMaterial({ color:0x00C8E0, transparent:true, opacity:0, depthTest:false, depthWrite:false, side:THREE.DoubleSide });
 const cableM = new THREE.MeshStandardMaterial({ color:0x111214, roughness:.45 });
 const cloth = new THREE.MeshPhysicalMaterial({ vertexColors:true, roughness:.88, sheen:.8, sheenRoughness:.6, sheenColor:new THREE.Color(0x6a7079) });
 const tee = new THREE.MeshPhysicalMaterial({ color:0xE6E7E9, roughness:.92, sheen:.6, sheenRoughness:.7, sheenColor:new THREE.Color(0xffffff) });
@@ -222,7 +223,16 @@ function makeBand(A, { top, bottom, center, w, ang, pocket, velcro, led: hasLed 
     const rg = new THREE.Group(); rg.position.copy(top3); rg.quaternion.setFromUnitVectors(Z, n); attach(A, rg, bone); pk = rg;
     rings = [0, 1, 2].map(() => { const r = new THREE.Mesh(new THREE.RingGeometry(.04, .043, 64), new THREE.MeshBasicMaterial({ color:0x00C8E0, transparent:true, opacity:0, side:THREE.DoubleSide, depthWrite:false })); rg.add(r); return r; });
   }
-  return { pr, al, ang, pk, rings, ph };
+  const mk = p => { const o = new THREE.Object3D(); o.position.copy(p); return attach(A, o, bone); };
+  const focus = mk(pr.point(al, ang, .006)), out = mk(pr.point(al, ang, .3));
+  if (hasLed) {                                            // bandın iç yüzündeki iki elektrot (x-ışını görünümü)
+    for (const off of [22, 52]) {                         // cebin yanında, 30 mm arayla
+      const eA = ang + half + off * MM / rM, n = pr.dir(eA), d = new THREE.Group(); d.position.copy(pr.point(al, eA, .0016)); d.quaternion.setFromUnitVectors(Z, n);
+      const disc = new THREE.Mesh(new THREE.CircleGeometry(.01, 48), elecMat), ring = new THREE.Mesh(new THREE.RingGeometry(.0115, .0128, 48), elecMat);
+      disc.renderOrder = ring.renderOrder = 6; d.add(disc, ring); attach(A, d, bone);
+    }
+  }
+  return { pr, al, ang, pk, rings, ph, focus, out };
 }
 
 /* ---------- kıyafet geometrisi: bir kez, bağlanma pozunda ---------- */
@@ -479,6 +489,7 @@ const grid = new THREE.PolarGridHelper(3.2, 16, 8, 96, 0x22252a, 0x1b1d21); grid
 const $ = id => document.getElementById(id);
 const st = $('st'), pct = $('pct'), barEl = $('bar'), wave = $('wave'), root = document.documentElement;
 let mx = 0, my = 0, last = performance.now();
+const ease0 = 0;
 const buf = new Array(120).fill(0);
 addEventListener('pointermove', e => { mx = e.clientX / innerWidth - .5; my = e.clientY / innerHeight - .5; });
 const Q = new URLSearchParams(location.search), FIX = Q.has('s') ? +Q.get('s') : null, CLOSE = Q.get('cam');
@@ -492,8 +503,10 @@ function tempo(u) {                                        // iniş · alt bekle
   if (u < .82) return { s: 1 - ease((u - .52) / .3), act: 1 };
   return { s: 0, act: .12 };
 }
-function update(dt, t) {
-  if (G.rest > 0) { G.rest -= dt; G.fat = Math.max(0, G.fat - dt / REST); if (G.rest <= 0) G.fat = 0; }
+function update(dt, t, mode, q) {
+  if (mode === 'rise') { G.rest = 0; G.fat += ((.12 + .86 * q) - G.fat) * Math.min(1, dt * 4); }
+  else if (mode === 'alarm') { G.fat = 1; G.bt = (G.bt || 0) + dt; G.rest = (G.bt % 3.2) < 2 ? 1 : 0; }
+  else if (G.rest > 0) { G.rest -= dt; G.fat = Math.max(0, G.fat - dt / REST); if (G.rest <= 0) G.fat = 0; }
   else { G.fat = Math.min(1, G.fat + dt / WORK); if (G.fat >= 1) G.rest = REST; }
   for (const A of athletes) {
     const T = TEMPO[A.ex];
@@ -505,18 +518,66 @@ function update(dt, t) {
   }
 }
 
+/* ---------- kaydırma hikâyesi: her bölümün bir kamera çekimi var ---------- */
+const chapters = [...document.querySelectorAll('[data-shot]')];
+if (Q.has('dbg')) Object.assign(window, { __elec: elecMat, __ath: athletes, __cam: cam });
+const PICK = [['squat', 0, .8, -.05], ['squat', 1, .75, -.05], ['curl', 0, .8, .06, [-.75, 0, 1], .12], ['rdl', 0, .9, .1, [.35, 0, -1]]];
+let pick = 0, picked = false, pickT = 0;
+document.querySelectorAll('.pick button').forEach(b => b.addEventListener('click', () => { picked = true; setPick(+b.dataset.m); }));
+function setPick(k) { pick = k; pickT = 0; document.querySelectorAll('.pick button').forEach(b => b.classList.toggle('on', +b.dataset.m === k)); }
+function scrollState() {
+  const c = scrollY + innerHeight / 2, mids = chapters.map(el => el.offsetTop + el.offsetHeight / 2);
+  let i = 0; while (i < mids.length - 1 && c > mids[i + 1]) i++;
+  const raw = i < mids.length - 1 ? Math.min(1, Math.max(0, (c - mids[i]) / (mids[i + 1] - mids[i]))) : 0;
+  const t = ease(Math.min(1, Math.max(0, (raw - .2) / .6)));             // ortada bir süre sabit kalır
+  const near = raw > .5 ? Math.min(i + 1, mids.length - 1) : i;
+  const el = chapters[near], q = Math.min(1, Math.max(0, (scrollY + innerHeight * .75 - el.offsetTop) / el.offsetHeight));
+  return { i, t, near, q };
+}
+const V0 = new THREE.Vector3(), UP = V(0, 1, 0);
+const camNow = { pos: null, look: null };
+function wideShot() {
+  const tx = stage.position.x;
+  return mobile ? { pos: V(tx + mx * .1, 1.55, 6.3), look: V(tx, 1.3, -.5) }
+                : { pos: V(tx - .65 + mx * .15, 1.3 - my * .1, 7.6), look: V(tx - 1.5, .88, -.3) };
+}
+function bandShot(ex, bi, dist, lift = .06, local = null, off = .36) {
+  const A = athletes.find(a => a.ex === ex); if (!A) return wideShot();
+  if (mobile) dist *= 1.75;                                // dar ekran: daha geriden
+  const b = A.bands[bi], c = b.focus.getWorldPosition(new THREE.Vector3()), o = b.out.getWorldPosition(new THREE.Vector3());
+  const dir = local ? V(...local).applyQuaternion(A.g.getWorldQuaternion(new THREE.Quaternion())) : o.sub(c); dir.y *= .3; dir.normalize();
+  const pos = c.clone().addScaledVector(dir, dist).add(V(0, lift, 0));
+  const look = c.clone();
+  if (mobile) look.y += dist * .16;                        // metin üstte, bant altta
+  else { const right = new THREE.Vector3().crossVectors(c.clone().sub(pos), UP).normalize(); look.addScaledVector(right, -dist * off); }   // metin solda, bant sağda
+  return { pos, look };
+}
+function shotOf(name) {
+  if (name === 'band') return bandShot('squat', 0, .55, -.12);
+  if (name === 'signal') return bandShot('squat', 0, 1.25, .15);
+  if (name === 'buzz') return bandShot('squat', 0, .85, -.05);
+  if (name === 'muscle') { const [ex, bi, d, l, loc, o] = PICK[pick]; return bandShot(ex, bi, d, l, loc, o); }
+  return wideShot();
+}
+
 const ledPos = new THREE.Vector3();
 function tick(now) {
   const dt = Math.min(.05, (now - last) / 1000); last = now; const t = now / 1000;
-  update(dt, t);
+  const S = scrollState(), shotA = chapters[S.i] ? chapters[S.i].dataset.shot : 'wide', shotB = chapters[Math.min(S.i + 1, chapters.length - 1)].dataset.shot;
+  const nearShot = chapters[S.near] ? chapters[S.near].dataset.shot : 'wide';
+  update(dt, t, nearShot === 'signal' ? 'rise' : nearShot === 'buzz' ? 'alarm' : 'auto', S.q);
+  chapters.forEach((el, k) => el.classList.toggle('act', k === S.near));
+  root.classList.toggle('hud-on', nearShot === 'signal' || nearShot === 'buzz');
+  if (nearShot === 'muscle' && !picked) { pickT += dt; if (pickT > 3.2) setPick((pick + 1) % PICK.length); }
+  elecMat.opacity = nearShot === 'band' ? .55 + Math.sin(t * 4) * .3 : Math.max(0, elecMat.opacity - dt * 3);
   stage.position.x = mobile ? .1 : 1.0;
   stage.updateMatrixWorld(true);
   const buzz = G.rest > .5;
   for (const A of athletes) {
-    A.g.rotation.y = A.rot + mx * .2;
+    A.g.rotation.y = A.rot + (nearShot === 'wide' ? mx * .2 : 0);
     A.g.position.set(A.home.x * (mobile ? .62 : 1), 0, A.home.z * (mobile ? 3 : 1));
     pose(A, FIX !== null ? FIX : A.s, t);
-    const k = (REST - G.rest) * 2.2;
+    const k = t * 1.6;
     A.rings.forEach((r, i) => { const q = (k + i * .33) % 1; r.scale.setScalar(1 + q * 2.2); r.material.opacity = buzz ? .9 * (1 - q) : 0; });
   }
   // HUD
@@ -544,16 +605,18 @@ function tick(now) {
     root.style.setProperty('--by', ((-ledPos.y * .5 + .5) * r.height + r.top) + 'px');
   }
 
-  const tx = stage.position.x;
   if (CLOSE) {
     const A = athletes[+CLOSE] || athletes[0];
     if (A) { const pp = A.g.getWorldPosition(new THREE.Vector3()), y = +(Q.get('y') || .6), d = +(Q.get('d') || .8), sx = +(Q.get('x') || .35);
       cam.position.set(pp.x + d * sx, y + .05, pp.z + d); cam.lookAt(pp.x + +(Q.get('ox') || 0), y, pp.z); }
-  } else if (mobile) {
-    cam.position.set(tx + mx * .1, 1.55, 6.3); cam.lookAt(tx, 1.3, -.5);
-  } else {
-    cam.position.set(tx - .65 + mx * .15, 1.3 - my * .1, 7.6); cam.lookAt(tx - 1.5, .88, -.3);
-  }
+  } else if (athletes.length) {
+    const a = shotOf(shotA), b = shotOf(shotB);
+    const pos = a.pos.lerp(b.pos, S.t), look = a.look.lerp(b.look, S.t);
+    if (!camNow.pos) { camNow.pos = pos.clone(); camNow.look = look.clone(); }
+    const k = 1 - Math.exp(-dt * 5);
+    camNow.pos.lerp(pos, k); camNow.look.lerp(look, k);
+    cam.position.copy(camNow.pos); cam.lookAt(camNow.look);
+  } else { const w = wideShot(); cam.position.copy(w.pos); cam.lookAt(w.look); }
   R.render(scene, cam);
   requestAnimationFrame(tick);
 }
