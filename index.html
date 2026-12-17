@@ -72,10 +72,10 @@
   html.kisi .greet { display:block; }
   .note { display:none; padding:110px 0 0; }
   html.kisi .note { display:block; }
-  .note .box { border:1px solid var(--line); border-left:3px solid var(--cam); border-radius:20px; background:var(--s1); padding:34px 36px; max-width:860px; }
-  .note h2 { font-size:clamp(24px,2.6vw,36px); margin:18px 0 16px; }
-  .note p { color:var(--ink2); max-width:62ch; }
-  .note p + p { margin-top:12px; }
+  .note .box { border-top:1px solid var(--line); padding-top:28px; }
+  .note h2 { font-size:clamp(30px,4vw,56px); margin:16px 0 20px; }
+  .note p { color:var(--ink2); max-width:56ch; font-size:17px; }
+  .note p + p { margin-top:14px; }
   .note .live { color:var(--ink); }
   .solid { position:relative; z-index:2; background:var(--bg); }
   /* 3 adım */
@@ -199,7 +199,7 @@
 
 <div class="solid">
 <section class="note" id="note"><div class="w"><div class="box">
-  <span class="mono c">Size özel not</span>
+  <span class="mono c" id="note-k">Size özel</span>
   <h2 class="disp" id="note-h"></h2>
   <p id="note-p"></p>
   <p class="live">Bu kod yarışmadan sonra da çalışır. Prototipin ilk ölçüm sonuçlarını bu sayfaya ekleyeceğim.</p>
@@ -232,6 +232,7 @@
   if(!d) return;
   document.documentElement.classList.add('kisi');
   document.getElementById('greet').textContent='Sayın '+d[0]+' için';
+  document.getElementById('note-k').textContent=d[0]+' için';
   document.getElementById('note-h').textContent=d[1];
   document.getElementById('note-p').textContent=d[2];
   document.title='Zeval · '+d[0];
