@@ -113,9 +113,9 @@
   html.buzz .buzzfx i:nth-child(2) { animation-delay:.35s; }
   html.buzz .buzzfx i:nth-child(3) { animation-delay:.7s; }
   @keyframes wave { from { width:0; height:0; opacity:1; } to { width:260vmax; height:260vmax; opacity:0; } }
-  html.buzz body { animation:shake .08s linear infinite; }
+  html.buzz #stage, html.buzz .ch.act .card { animation:shake .08s linear infinite; }
   @keyframes shake { 0%,100% { transform:translate(0,0); } 25% { transform:translate(2.5px,-1.5px); } 50% { transform:translate(-2px,2px); } 75% { transform:translate(1.5px,1px); } }
-  @media (prefers-reduced-motion: reduce) { html.buzz body { animation:none; } }
+  @media (prefers-reduced-motion: reduce) { html.buzz #stage, html.buzz .ch.act .card { animation:none; } }
   .rv { opacity:0; transform:translateY(24px); transition:opacity .8s, transform .8s cubic-bezier(.2,.8,.2,1); }
   .rv.in { opacity:1; transform:none; }
 
@@ -262,6 +262,6 @@
 })();
 </script>
 <script type="importmap">{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js", "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/" } }</script>
-<script type="module" src="scene.js?v=40"></script>
+<script type="module" src="scene.js?v=41"></script>
 </body>
 </html>

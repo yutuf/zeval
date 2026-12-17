@@ -17,7 +17,7 @@ const scene = new THREE.Scene();
 const CSSV = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const BG = new THREE.Color(CSSV('--bg') || '#101113');
 scene.background = BG;
-scene.fog = new THREE.Fog(BG, 5, 10);
+scene.fog = new THREE.Fog(BG, 8, 18);
 const cam = new THREE.PerspectiveCamera(30, 1, .05, 50);
 
 scene.add(new THREE.HemisphereLight(0xdfe6ee, new THREE.Color(CSSV('--floor') || '#1a1b1e'), .9));
@@ -238,7 +238,7 @@ function makeBand(A, { top, bottom, center, w, ang, pocket, velcro, led: hasLed 
 }
 
 /* ---------- kıyafet geometrisi: bir kez, bağlanma pozunda ---------- */
-function garmentGeo(mesh, test, off, colorOf, snap) {
+function garmentGeo(mesh, test, off, colorOf, snap, reshape) {
   const geo = mesh.geometry, P = geo.attributes.position, N = geo.attributes.normal, idx = geo.index.array, sel = new Uint8Array(P.count);
   const p = new THREE.Vector3(), n = new THREE.Vector3(), c = new THREE.Color();
   for (let i = 0; i < P.count; i++) { p.fromBufferAttribute(P, i); sel[i] = test(i, p) ? 1 : 0; }
@@ -252,7 +252,7 @@ function garmentGeo(mesh, test, off, colorOf, snap) {
   }
   const pos = new Float32Array(P.count * 3), col = new Float32Array(P.count * 3), uvs = new Float32Array(P.count * 2);
   for (let i = 0; i < P.count; i++) {
-    p.fromBufferAttribute(P, i); if (moved.has(i)) p.copy(moved.get(i)); n.fromBufferAttribute(N, i); p.addScaledVector(n, typeof off === 'function' ? off(i, p) : off); pos.set([p.x, p.y, p.z], i * 3);
+    p.fromBufferAttribute(P, i); if (moved.has(i)) p.copy(moved.get(i)); n.fromBufferAttribute(N, i); if (reshape) reshape(i, p, n); p.addScaledVector(n, typeof off === 'function' ? off(i, p) : off); pos.set([p.x, p.y, p.z], i * 3);
     c.set(colorOf(i, p, n)); col.set([c.r, c.g, c.b], i * 3);
     const lx = p.x > 0 ? .09 : -.09; uvs[i * 2] = Math.atan2(p.z, p.x - lx) * .07; uvs[i * 2 + 1] = p.y;   // bacak etrafında silindirik
   }
@@ -428,6 +428,13 @@ new FBXLoader().load('model/zeval_atlet.fbx', async o => {
   const nameOf = i => mesh.skeleton.bones[dom[i]].name;
   const tAlong = (p, a, b) => { const P0 = wpos(bn[a]), ab = wpos(bn[b]).sub(P0); return p.clone().sub(P0).dot(ab) / ab.lengthSq(); };
   const pelY = wpos(bn.pelvis).y;
+  // kumaş bacağa yapışmaz: kemik ekseni etrafında düz bir boru gibi durur
+  const legTube = (Rt) => (i, p, nrm) => { const n = nameOf(i), m = /^(thigh|calf)_(l|r)$/.exec(n); if (!m) return;
+    const a = wpos(bn[n]), b = wpos(bn[m[1] === 'thigh' ? 'calf_' + m[2] : 'foot_' + m[2]]), ab = b.clone().sub(a);
+    const t = Math.min(1, Math.max(0, p.clone().sub(a).dot(ab) / ab.lengthSq())), ax = a.clone().addScaledVector(ab, t), rv = p.clone().sub(ax), r = rv.length();
+    const R = Rt(m[1], t); if (!R || r < 1e-4) return;
+    const w = m[1] === 'thigh' ? Math.min(1, t / .25) : 1, rr = Math.max(r, r + (R - r) * w);
+    p.copy(ax).addScaledVector(rv, rr / r); nrm.copy(rv).normalize(); };
 
   const hem = pelY + .045;
   const shirtTest = (i, p) => { const n = nameOf(i);
@@ -436,15 +443,19 @@ new FBXLoader().load('model/zeval_atlet.fbx', async o => {
     return false; };
   garmentGeos = {
     shirt: garmentGeo(mesh, shirtTest, (i, p) => .0085 + .0035 * Math.min(1, Math.max(0, (pelY + .17 - p.y) / .07)), () => 0xffffff, (i, p) => /spine|pelvis|thigh/.test(nameOf(i)) && p.y > hem - .05 ? (p.y = hem, p) : null),
-    jorts: garmentGeo(mesh, (i, p) => { const n = nameOf(i);   // bacak bantlı sporcular: kot şort (bant çıplak deriye)
+    jorts: garmentGeo(mesh, (i, p) => { const n = nameOf(i);   // bacak bantlı sporcular: bol kot şort (bant çıplak deriye)
       if (n === 'pelvis' || /spine_01/.test(n)) return p.y < pelY + .1;
-      if (/thigh/.test(n)) return tAlong(p, n, n.replace('thigh', 'calf')) < .42;
-      return false; }, (i, p) => /thigh/.test(nameOf(i)) ? .012 : .008, (i, p, n) => { const k = .78 + .22 * Math.max(0, n.z) * Math.min(1, Math.max(0, (p.y - .35) / .4)); return new THREE.Color(k, k, k).getHex(); }),
+      if (/thigh/.test(n)) return tAlong(p, n, n.replace('thigh', 'calf')) < .4;
+      return false; }, .008, (i, p, n) => { const k = .78 + .22 * Math.max(0, n.z) * Math.min(1, Math.max(0, (p.y - .35) / .4)); return new THREE.Color(k, k, k).getHex(); }, null,
+      legTube((seg, t) => seg === 'thigh' ? .092 - .01 * t : 0)),
     jeans: garmentGeo(mesh, (i, p) => { const n = nameOf(i);
       if (n === 'pelvis' || /spine_01/.test(n)) return p.y < pelY + .1;
-      return /thigh/.test(n) || (/calf/.test(n) && p.y > .085); }, (i, p) => { const n = nameOf(i); return /calf/.test(n) ? .016 + .01 * Math.max(0, .3 - p.y) : /thigh/.test(n) ? .013 : .009; }, (i, p, n) => { const k = .78 + .22 * Math.max(0, n.z) * Math.min(1, Math.max(0, (p.y - .35) / .4)); return new THREE.Color(k, k, k).getHex(); }),
-    shoes: garmentGeo(mesh, (i, p) => { const n = nameOf(i); return /foot|ball/.test(n) || (/calf/.test(n) && p.y < .1); }, .006,
-      (i, p) => p.y < .022 ? 0xF2F2F2 : (p.y < .03 ? 0x00C8E0 : 0x26282c)),
+      return /thigh/.test(n) || (/calf/.test(n) && p.y > .07); }, .008, (i, p, n) => { const k = .78 + .22 * Math.max(0, n.z) * Math.min(1, Math.max(0, (p.y - .35) / .4)); return new THREE.Color(k, k, k).getHex(); }, null,
+      legTube((seg, t) => seg === 'thigh' ? .088 - .02 * t : .066 - .004 * t)),
+    shoes: garmentGeo(mesh, (i, p) => { const n = nameOf(i); return /foot|ball/.test(n) || (/calf/.test(n) && p.y < .115); },
+      (i, p) => p.y < .03 ? .016 : .011,
+      (i, p) => p.y < .026 ? 0xF4F4F4 : (p.y < .031 ? 0x00C8E0 : (p.y > .095 ? 0xF4F4F4 : 0x2b2d31)), null,
+      (i, p) => { if (p.y < .012) p.y = Math.min(p.y, -.004); }),
   };
   { // göğüs ortasında büyük logo: tişörte yansıtılmış çıkartma
     const { DecalGeometry } = await import('three/addons/geometries/DecalGeometry.js');
@@ -546,7 +557,7 @@ function wideShot() {
 function bandShot(ex, bi, dist, lift = .06, local = null, off = .36) {
   const A = athletes.find(a => a.ex === ex); if (!A) return wideShot();
   if (mobile) dist *= 1.75;                                // dar ekran: daha geriden
-  const b = A.bands[bi], c = b.focus.getWorldPosition(new THREE.Vector3()), o = b.out.getWorldPosition(new THREE.Vector3());
+  const b = A.bands[bi], c = (b.smC || b.focus.getWorldPosition(new THREE.Vector3())).clone(), o = (b.smO || b.out.getWorldPosition(new THREE.Vector3())).clone();   // yavaş ortalama: kamera squat'la zıplamaz
   const dir = local ? V(...local).applyQuaternion(A.g.getWorldQuaternion(new THREE.Quaternion())) : o.sub(c); dir.y *= .3; dir.normalize();
   const pos = c.clone().addScaledVector(dir, dist).add(V(0, lift, 0));
   const look = c.clone();
@@ -570,7 +581,7 @@ function tick(now) {
   update(dt, t, nearShot === 'signal' ? 'rise' : nearShot === 'buzz' ? 'alarm' : 'auto', S.q);
   chapters.forEach((el, k) => el.classList.toggle('act', k === S.near));
   root.classList.toggle('hud-on', nearShot === 'signal' || nearShot === 'buzz');
-  if (nearShot === 'muscle' && !picked) { pickT += dt; if (pickT > 3.2) setPick((pick + 1) % PICK.length); }
+  if (nearShot === 'muscle' && !picked) { pickT += dt; if (pickT > 4.5) setPick((pick + 1) % PICK.length); }
   elecMat.opacity = nearShot === 'band' ? .55 + Math.sin(t * 4) * .3 : Math.max(0, elecMat.opacity - dt * 3);
   stage.position.x = mobile ? .1 : 1.0;
   stage.updateMatrixWorld(true);
@@ -580,6 +591,9 @@ function tick(now) {
     A.g.position.set(A.home.x * (mobile ? .62 : 1), 0, A.home.z * (mobile ? 3 : 1));
     pose(A, FIX !== null ? FIX : A.s, t);
     const k = t * 1.6;
+    const ks = 1 - Math.exp(-dt * .45);
+    for (const b of A.bands) { const c = b.focus.getWorldPosition(new THREE.Vector3()), o = b.out.getWorldPosition(new THREE.Vector3());
+      if (!b.smC) { b.smC = c; b.smO = o; } else { b.smC.lerp(c, ks); b.smO.lerp(o, ks); } }
     A.rings.forEach((r, i) => { const q = (k + i * .33) % 1; r.scale.setScalar(1 + q * 2.2); r.material.opacity = buzz ? .9 * (1 - q) : 0; });
   }
   // HUD
