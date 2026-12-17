@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 /* Ölçüler teknik resimden (mm): uyluk bandı 80 genişlik, merkezi patellanın ~150 üstü;
    baldır bandı 60 genişlik, eklemin ~80 altı; elektronik cebi 70×50×15; IMU cebi 45×36×8;
@@ -219,14 +220,15 @@ function makeBand(A, { top, bottom, center, w, ang, pocket, velcro, led: hasLed 
   geos.push([surface(pr, al - ph / 2, al + ph / 2, ang - half, ang + half, pocketOff(pw, ph, pt), 40, 70), neo]);
   for (const [g, m] of geos) skinned(A, g, m, region, bottom.startsWith('foot') ? new Set([boneIdx[top]]) : ids);
   const top3 = pr.point(al + ph * .2, ang, .003 + pt + .0004), n = pr.dir(ang);
-  let rings = [], pk = null;
+  let rings = [], pk = null, ledM = null;
   if (hasLed) {
-    const l = new THREE.Mesh(new THREE.BoxGeometry(.012, .003, .0015), led); l.position.copy(top3); l.quaternion.setFromUnitVectors(Z, n); attach(A, l, bone);
+    const l = new THREE.Mesh(new THREE.BoxGeometry(.012, .003, .0015), led); l.position.copy(top3); l.quaternion.setFromUnitVectors(Z, n); attach(A, l, bone); ledM = l;
     const rg = new THREE.Group(); rg.position.copy(top3); rg.quaternion.setFromUnitVectors(Z, n); attach(A, rg, bone); pk = rg;
     rings = [0, 1, 2].map(() => { const r = new THREE.Mesh(new THREE.RingGeometry(.04, .043, 64), new THREE.MeshBasicMaterial({ color:0x00C8E0, transparent:true, opacity:0, side:THREE.DoubleSide, depthWrite:false })); rg.add(r); return r; });
   }
   const mk = p => { const o = new THREE.Object3D(); o.position.copy(p); return attach(A, o, bone); };
   const focus = mk(pr.point(al, ang, .006)), out = mk(pr.point(al, ang, .3));
+  const mod = mk(pr.point(al, ang, .003 + pt * .5)); mod.quaternion.setFromUnitVectors(Z, pr.dir(ang));
   if (hasLed) {                                            // bandın iç yüzündeki iki elektrot (x-ışını görünümü)
     for (const off of [22, 52]) {                         // cebin yanında, 30 mm arayla
       const eA = ang + half + off * MM / rM, n = pr.dir(eA), d = new THREE.Group(); d.position.copy(pr.point(al, eA, .0016)); d.quaternion.setFromUnitVectors(Z, n);
@@ -234,7 +236,7 @@ function makeBand(A, { top, bottom, center, w, ang, pocket, velcro, led: hasLed 
       disc.renderOrder = ring.renderOrder = 6; d.add(disc, ring); attach(A, d, bone);
     }
   }
-  return { pr, al, ang, pk, rings, ph, focus, out };
+  return { pr, al, ang, pk, rings, ph, focus, out, mod, ledM };
 }
 
 /* ---------- kıyafet geometrisi: bir kez, bağlanma pozunda ---------- */
@@ -531,6 +533,62 @@ function update(dt, t, mode, q) {
   }
 }
 
+
+/* ---------- modül: cepten çıkar, katmanlarına ayrılır ----------
+   ölçüler mm; Y ekseni modülün kalınlığı (bacakta deriden dışarı) */
+const Mod = (() => {
+  const g = new THREE.Group(); g.visible = false; scene.add(g);
+  const shell = new THREE.MeshPhysicalMaterial({ color:0x2b2d31, roughness:.55, clearcoat:.3 });
+  const pcbM = new THREE.MeshStandardMaterial({ color:0x123a36, roughness:.6 });
+  const chip = new THREE.MeshStandardMaterial({ color:0x111214, roughness:.4 });
+  const can = new THREE.MeshStandardMaterial({ color:0xb9bcc2, roughness:.3, metalness:.9 });
+  const foil = new THREE.MeshStandardMaterial({ color:0xc8ccd3, roughness:.35, metalness:.6 });
+  const gold = new THREE.MeshStandardMaterial({ color:0xc9a54a, roughness:.35, metalness:.9 });
+  const box = (w, h, d, m, r = 0) => new THREE.Mesh(r ? new RoundedBoxGeometry(w * MM, h * MM, d * MM, 4, r * MM) : new THREE.BoxGeometry(w * MM, h * MM, d * MM), m);
+  const cyl = (r, h, m) => new THREE.Mesh(new THREE.CylinderGeometry(r * MM, r * MM, h * MM, 40), m);
+  const at = (o, x, y, z) => (o.position.set(x * MM, y * MM, z * MM), o);
+  const part = (name, y0, y1, ...kids) => { const p = new THREE.Group(); kids.forEach(k => p.add(k)); g.add(p); return { p, name, y0:y0 * MM, y1:y1 * MM, ax:0 }; };
+  const parts = [
+    part('Alt kapak · çıtçıtlı', -5, -36,
+      box(70, 5, 50, shell, 2.4), at(cyl(4, 3, can), -18, -4, 0), at(cyl(4, 3, can), 18, -4, 0)),
+    part('sEMG · işlemci · IMU', -1.2, -14,
+      box(64, 1.6, 44, pcbM), at(box(18, 3, 24, can), -14, 2.3, 0), at(box(7, 1.2, 7, chip), 8, 1.4, -8),
+      at(box(3.5, 1, 3.5, chip), 8, 1.3, 9), at(box(10, .4, 3, gold), 24, 1, 14), at(box(10, .4, 3, gold), 24, 1, -14)),
+    part('LiPo pil', 3, 8, box(44, 4.5, 32, foil, 1.5)),
+    part('Titreşim motoru', 3, 24, at(cyl(5, 3, can), 25, 0, 10)),
+    part('Üst kapak', 6.5, 40, box(70, 6, 50, shell, 2.6), at(box(12, .8, 2.2, led), 0, 3.1, 18)),
+  ];
+  parts.forEach(q => q.p.position.y = q.y0);
+  return { g, parts };
+})();
+const tagsEl = document.getElementById('parts'), tagEls = Mod.parts.map(q => { const d = document.createElement('div'); d.className = 'tag'; d.textContent = q.name; tagsEl && tagsEl.append(d); return d; });
+const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const qA = new THREE.Quaternion(), qB = new THREE.Quaternion(), pA = new THREE.Vector3(), pB = new THREE.Vector3(), tmpV = new THREE.Vector3();
+const toY = new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), Math.PI / 2);   // modül Y = cep normali (Z)
+function updateModule(t) {
+  const el = chapters.find(c => c.dataset.shot === 'module'), main = athletes.find(A => A.main);
+  if (!el || !main) return;
+  const p = (scrollY + innerHeight / 2 - el.offsetTop) / el.offsetHeight;
+  const out = sm(.0, .32, p) * (1 - sm(.82, 1.05, p)), ex = sm(.3, .52, p) * (1 - sm(.68, .86, p));
+  Mod.g.visible = out > .001;
+  main.bands[0].pk.visible = main.bands[0].ledM.visible = out < .02;
+  tagsEl && tagsEl.classList.toggle('on', ex > .6);
+  if (!Mod.g.visible) return;
+  const mk = main.bands[0].mod; mk.getWorldPosition(pA); mk.getWorldQuaternion(qA).multiply(toY);
+  // vitrin: kameraya bağlı, masaüstünde sağda, telefonda metnin altında
+  const fwd = cam.getWorldDirection(new THREE.Vector3()), up = V(0, 1, 0).applyQuaternion(cam.quaternion), right = new THREE.Vector3().crossVectors(fwd, up);
+  const D = .7, S = mobile ? 1.35 : 2.0;
+  pB.copy(cam.position).addScaledVector(fwd, D).addScaledVector(right, mobile ? -.047 : .035).addScaledVector(up, mobile ? -.06 : -.005);
+  qB.copy(cam.quaternion).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(.62, -.55 + Math.sin(t * .5) * .12, 0)));
+  Mod.g.position.lerpVectors(pA, pB, out); Mod.g.quaternion.slerpQuaternions(qA, qB, out); Mod.g.scale.setScalar(1 + (S - 1) * out);
+  const r = cv.getBoundingClientRect();
+  Mod.parts.forEach((q, i) => {
+    q.p.position.y = q.y0 + (q.y1 - q.y0) * ex;
+    tmpV.set(38 * MM, 0, 0); q.p.localToWorld(tmpV); tmpV.project(cam);
+    tagEls[i].style.transform = `translate(${((tmpV.x * .5 + .5) * r.width + r.left).toFixed(1)}px, ${((-tmpV.y * .5 + .5) * r.height + r.top).toFixed(1)}px)`;
+  });
+}
+
 /* ---------- kaydırma hikâyesi: her bölümün bir kamera çekimi var ---------- */
 const chapters = [...document.querySelectorAll('[data-shot]')];
 if (Q.has('dbg')) Object.assign(window, { __elec: elecMat, __ath: athletes, __cam: cam, __R: R, __scene: scene });
@@ -568,6 +626,7 @@ function bandShot(ex, bi, dist, lift = .06, local = null, off = .36) {
 function shotOf(name) {
   if (name === 'band') return bandShot('squat', 0, .55, -.12);
   if (name === 'signal') return bandShot('squat', 0, 1.25, .15);
+  if (name === 'module') return bandShot('squat', 0, 1.25, .15);
   if (name === 'buzz') return bandShot('squat', 0, .85, -.05);
   if (name === 'muscle') { const [ex, bi, d, l, loc, o] = PICK[pick]; return bandShot(ex, bi, d, l, loc, o); }
   return wideShot();
@@ -578,7 +637,7 @@ function tick(now) {
   const dt = Math.min(.05, (now - last) / 1000); last = now; const t = now / 1000;
   const S = scrollState(), shotA = chapters[S.i] ? chapters[S.i].dataset.shot : 'wide', shotB = chapters[Math.min(S.i + 1, chapters.length - 1)].dataset.shot;
   const nearShot = chapters[S.near] ? chapters[S.near].dataset.shot : 'wide';
-  update(dt, t, nearShot === 'signal' ? 'rise' : nearShot === 'buzz' ? 'alarm' : 'auto', S.q);
+  update(dt, t, nearShot === 'signal' ? 'rise' : nearShot === 'module' ? 'rise' : nearShot === 'buzz' ? 'alarm' : 'auto', nearShot === 'module' ? .7 : S.q);
   chapters.forEach((el, k) => el.classList.toggle('act', k === S.near));
   root.classList.toggle('hud-on', nearShot === 'signal' || nearShot === 'buzz');
   if (nearShot === 'muscle' && !picked) { pickT += dt; if (pickT > 4.5) setPick((pick + 1) % PICK.length); }
@@ -633,6 +692,7 @@ function tick(now) {
     camNow.pos.lerp(pos, k); camNow.look.lerp(look, k);
     cam.position.copy(camNow.pos); cam.lookAt(camNow.look);
   } else { const w = wideShot(); cam.position.copy(w.pos); cam.lookAt(w.look); }
+  updateModule(t);
   R.render(scene, cam);
   requestAnimationFrame(tick);
 }
