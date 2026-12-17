@@ -68,6 +68,15 @@
   .bar { height:4px; background:#24262a; border-radius:4px; margin-top:12px; overflow:hidden; }
   .bar i { display:block; height:100%; width:0; background:linear-gradient(90deg,var(--celik),var(--cam)); }
   .hud small { display:block; margin-top:10px; color:#6b6f76; font-size:11px; }
+  .greet { display:none; color:var(--cam); margin-bottom:22px; }
+  html.kisi .greet { display:block; }
+  .note { display:none; padding:110px 0 0; }
+  html.kisi .note { display:block; }
+  .note .box { border:1px solid var(--line); border-left:3px solid var(--cam); border-radius:20px; background:var(--s1); padding:34px 36px; max-width:860px; }
+  .note h2 { font-size:clamp(24px,2.6vw,36px); margin:18px 0 16px; }
+  .note p { color:var(--ink2); max-width:62ch; }
+  .note p + p { margin-top:12px; }
+  .note .live { color:var(--ink); }
   .solid { position:relative; z-index:2; background:var(--bg); }
   /* 3 adım */
   section { padding:120px 0; }
@@ -149,6 +158,7 @@
 
 <main>
   <section class="ch hero act" data-shot="wide"><div class="w"><div class="card" style="max-width:none">
+    <div class="greet mono" id="greet"></div>
     <h1 class="disp"><span>Yorgunluğu</span><span class="c">sakatlıktan</span><span>önce gör.</span></h1>
     <p>Kumaştaki elektrotlar kasın sinyalini okur. Kas yorulunca Zeval titrer.</p>
     <div class="hint mono"><i></i>Kaydır</div>
@@ -188,6 +198,12 @@
 </main>
 
 <div class="solid">
+<section class="note" id="note"><div class="w"><div class="box">
+  <span class="mono c">Size özel not</span>
+  <h2 class="disp" id="note-h"></h2>
+  <p id="note-p"></p>
+  <p class="live">Bu kod yarışmadan sonra da çalışır. Prototipin ilk ölçüm sonuçlarını bu sayfaya ekleyeceğim.</p>
+</div></div></section>
 <section>
   <div class="w proof">
     <div class="rv"><span class="mono">Yayın</span><b>IEEE</b><p>HPEC 2026 bildirisi, IEEE Xplore'da.</p></div>
@@ -202,6 +218,25 @@
 </div></footer>
 </div>
 
+<script>
+(function(){
+  var J={
+    mg:["Prof. Dr. Mesut Güner","Prototipten ürüne.","TÜBİTAK 2204-C ulusal finalinden sonra Zeval için 2204-A başvurusu hazırlıyoruz. Pilotlardan sonraki hedefimiz Zeval'i TÜBİTAK girişimcilik destekleri ve bir teknopark ekosistemi içinde ürüne dönüştürmek."],
+    fs:["Fuat Sami","Çeyrek finalden bu yana.","Elektrotları iletken iplikle kumaşa işliyoruz ve banda bir hareket sensörü (IMU) ekliyoruz. Böylece Zeval kasın sinyalini hareketle birlikte okuyacak."],
+    zm:["Zuhal Mansfield","Çeyrek finalden bu yana.","Elektrotları iletken iplikle kumaşa işliyoruz ve banda bir hareket sensörü (IMU) ekliyoruz. Böylece Zeval kasın sinyalini hareketle birlikte okuyacak."],
+    dd:["Durmuş Döven","Çeyrek finalden bu yana.","Elektrotları iletken iplikle kumaşa işliyoruz ve banda bir hareket sensörü (IMU) ekliyoruz. Böylece Zeval kasın sinyalini hareketle birlikte okuyacak."],
+    uk:["Ümit Kalko","Çeyrek finalden bu yana.","Elektrotları iletken iplikle kumaşa işliyoruz ve banda bir hareket sensörü (IMU) ekliyoruz. Böylece Zeval kasın sinyalini hareketle birlikte okuyacak."],
+    ak:["Alp Kırşan","Çeyrek finalden bu yana.","Elektrotları iletken iplikle kumaşa işliyoruz ve banda bir hareket sensörü (IMU) ekliyoruz. Böylece Zeval kasın sinyalini hareketle birlikte okuyacak."]
+  };
+  var k=(new URLSearchParams(location.search).get('j')||'').toLowerCase(), d=J[k];
+  if(!d) return;
+  document.documentElement.classList.add('kisi');
+  document.getElementById('greet').textContent='Sayın '+d[0]+' için';
+  document.getElementById('note-h').textContent=d[1];
+  document.getElementById('note-p').textContent=d[2];
+  document.title='Zeval · '+d[0];
+})();
+</script>
 <script type="importmap">{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js", "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/" } }</script>
 <script type="module" src="scene.js?v=38"></script>
 </body>
