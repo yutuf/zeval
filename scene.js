@@ -83,6 +83,10 @@ const cableM = new THREE.MeshStandardMaterial({ color:0x111214, roughness:.45 })
 const cloth = new THREE.MeshPhysicalMaterial({ vertexColors:true, roughness:.88, sheen:.8, sheenRoughness:.6, sheenColor:new THREE.Color(0x6a7079) });
 const tee = new THREE.MeshPhysicalMaterial({ color:0xE6E7E9, roughness:.92, sheen:.6, sheenRoughness:.7, sheenColor:new THREE.Color(0xffffff) });
 const denim = new THREE.MeshPhysicalMaterial({ vertexColors:true, map:rep(denimTex(), .12), normalMap:rep(denimN, .02), normalScale:new THREE.Vector2(.6, .6), roughness:.95, sheen:.7, sheenRoughness:.55, sheenColor:new THREE.Color(0x9fb6d6) });
+const shoeUp = new THREE.MeshPhysicalMaterial({ side:THREE.DoubleSide, color:0x2b2d31, roughness:.78, sheen:.6, sheenRoughness:.6, sheenColor:new THREE.Color(0x6a7079) });
+const shoeSole = new THREE.MeshStandardMaterial({ color:0xF4F4F4, roughness:.55 });
+const shoeCam = new THREE.MeshStandardMaterial({ color:0x00C8E0, roughness:.5 });
+const shoeTread = new THREE.MeshStandardMaterial({ color:0x3a3c40, roughness:.9 });
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const Z = V(0, 0, 1);
 
@@ -103,7 +107,7 @@ const toW = (A, v) => v.clone().applyQuaternion(A.g.quaternion);
 function toBone(A, geo, bone) { A.g.updateMatrixWorld(true); geo.applyMatrix4(inv(bone)); return geo; }
 function attach(A, obj, bone) { A.g.updateMatrixWorld(true); obj.applyMatrix4(inv(bone)); bone.add(obj); return obj; }
 
-let dom, boneIdx = {}, garmentGeos, logoDecal, logoMat;
+let dom, boneIdx = {}, garmentGeos, shoeGeos, logoDecal, logoMat;
 
 /* uzuv yüzey profili: kemik ekseni boyunca, açıya göre deri yarıçapı (gergin bant) */
 function profile(A, a, b, from, to, rowsN = 24, N = 128) {
@@ -367,7 +371,8 @@ function makeAthlete(root, d) {
 
   // kıyafet: beyaz Zeval tişört (büyük logo), mavi kot, ayakkabı
   const wear = (geo, mat) => { const m = new THREE.SkinnedMesh(geo, mat); m.frustumCulled = false; A.mesh.parent.add(m); m.bind(A.mesh.skeleton, new THREE.Matrix4()); };
-  wear(garmentGeos.shirt, tee); wear(d.ex === 'curl' ? garmentGeos.jeans : garmentGeos.jorts, denim); wear(garmentGeos.shoes, cloth);
+  wear(garmentGeos.shirt, tee); wear(d.ex === 'curl' ? garmentGeos.jeans : garmentGeos.jorts, denim);
+  for (const sd of ['l', 'r']) { const sg = new THREE.Group(); shoeGeos[sd].forEach(([g, m]) => sg.add(new THREE.Mesh(g, m))); attach(A, sg, B['foot_' + sd]); }
   const chest = new Set(['spine_01', 'spine_02', 'spine_03', 'clavicle_l', 'clavicle_r', 'neck_01'].map(n => boneIdx[n]));
   const dm = skinned(A, new THREE.BufferGeometry().copy(logoDecal), logoMat, i => chest.has(dom[i])); dm.renderOrder = 2;
 
@@ -463,6 +468,42 @@ new FBXLoader().load('model/zeval_atlet.fbx', async o => {
       (i, p) => p.y < .026 ? 0xF4F4F4 : (p.y < .031 ? 0x00C8E0 : (p.y > .095 ? 0xF4F4F4 : 0x2b2d31)), null,
       (i, p) => { if (p.y < .012) p.y = Math.min(p.y, -.004); }),
   };
+  // ayakkabı: ayağın izinden çıkarılmış taban + üst; ayak kemiğine sabit
+  shoeGeos = {};
+  for (const sd of ['l', 'r']) {
+    const fb = wpos(bn['foot_' + sd]), bb = wpos(bn['ball_' + sd]), fwd = bb.clone().sub(fb).setY(0).normalize(), up = V(0, 1, 0), lat = new THREE.Vector3().crossVectors(up, fwd);
+    const P = mesh.geometry.attributes.position, q = new THREE.Vector3(), pts = [];
+    for (let i = 0; i < P.count; i++) { const n = nameOf(i); if (n !== 'foot_' + sd && n !== 'ball_' + sd && !(n === 'calf_' + sd && q.fromBufferAttribute(P, i).y < .11)) continue;
+      q.fromBufferAttribute(P, i).sub(fb); pts.push([q.dot(fwd), q.dot(lat), q.y + fb.y]); }
+    const g0 = Math.min(...pts.map(p => p[2])), u0 = Math.min(...pts.map(p => p[0])), u1 = Math.max(...pts.map(p => p[0])), NB = 16;
+    const bins = [...Array(NB)].map(() => ({ a:1, b:-1, h:0 }));
+    for (const [u, w, y] of pts) { const k = Math.min(NB - 1, Math.floor((u - u0) / (u1 - u0) * NB)), B = bins[k]; B.a = Math.min(B.a, w); B.b = Math.max(B.b, w); B.h = Math.max(B.h, y - g0); }
+    const sm = (k, f) => { const v = [k - 1, k, k + 1].filter(j => j >= 0 && j < NB).map(j => bins[j][f]); return f === 'a' ? Math.min(...v) : Math.max(...v); };
+    const uc = k => u0 + (k + .5) / NB * (u1 - u0), M = .006, sh = new THREE.Shape();
+    sh.moveTo(u0 - M, (sm(0, 'a') + sm(0, 'b')) / 2);
+    for (let k = 0; k < NB; k++) sh.lineTo(uc(k), sm(k, 'a') - M);
+    sh.lineTo(u1 + M, (sm(NB - 1, 'a') + sm(NB - 1, 'b')) / 2);
+    for (let k = NB - 1; k >= 0; k--) sh.lineTo(uc(k), sm(k, 'b') + M);
+    const toW = new THREE.Matrix4().makeBasis(fwd, lat, up).setPosition(fb.clone().setY(g0));
+    const sole = new THREE.ExtrudeGeometry(sh, { depth:.014, bevelEnabled:true, bevelThickness:.003, bevelSize:.0065, bevelSegments:3, curveSegments:6 }); sole.translate(0, 0, .0075);
+    const tread = new THREE.ExtrudeGeometry(sh, { depth:.003, bevelEnabled:true, bevelThickness:.001, bevelSize:.006, bevelSegments:1 }); tread.translate(0, 0, .001);
+    const stripe = new THREE.ExtrudeGeometry(sh, { depth:.002, bevelEnabled:true, bevelThickness:.0004, bevelSize:.0072, bevelSegments:1 }); stripe.translate(0, 0, .0215);
+    // üst: ayak boyunca kemer kesitlerden örülmüş kubbe, yuvarlak burun ve topuk
+    const hs = [...Array(NB)].map((_, k) => Math.max(.042, ([k - 1, k, k + 1].filter(j => j >= 0 && j < NB).reduce((m, j) => m + bins[j].h, 0) / [k - 1, k, k + 1].filter(j => j >= 0 && j < NB).length) + .01));
+    const rows = bins.map((B, k) => ({ u:uc(k), c:(sm(k, 'a') + sm(k, 'b')) / 2, r:(sm(k, 'b') - sm(k, 'a')) / 2 + M, h:hs[k] }));
+    const capR = (e, L, dir) => [.3, .55, .75, .9, 1].map(t => { const f = Math.sqrt(1 - t * t); return { u:e.u + dir * L * t, c:e.c, r:e.r * f, h:.018 + (e.h - .018) * Math.pow(f, .45) }; });
+    const R = [...capR(rows[0], .022, -1).reverse(), ...rows, ...capR(rows[NB - 1], .03, 1)], NA = 18, base = .017;
+    const pos = [], idx = [];
+    for (const w of R) for (let j = 0; j <= NA; j++) { const th = Math.PI * j / NA; pos.push(w.u, w.c - w.r * Math.cos(th), base + (w.h - base) * Math.pow(Math.sin(th), .55)); }
+    for (let i = 0; i < R.length - 1; i++) for (let j = 0; j < NA; j++) { const a0 = i * (NA + 1) + j, b0 = a0 + NA + 1; idx.push(a0, b0, a0 + 1, a0 + 1, b0, b0 + 1); }
+    const upper = new THREE.BufferGeometry(); upper.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); upper.setIndex(idx); upper.computeVertexNormals();
+    const hAt = u => { const f = Math.min(NB - 1.001, Math.max(0, (u - u0) / (u1 - u0) * NB - .5)), k = Math.floor(f), t = f - k; return hs[k] * (1 - t) + hs[Math.min(NB - 1, k + 1)] * t; };
+    const parts = [[tread, shoeTread], [sole, shoeSole], [stripe, shoeCam], [upper, shoeUp]];
+    for (let k = 0; k < 5; k++) { const u = .015 + k * .018, b = new THREE.BoxGeometry(.006, .02, .003); b.translate(u, 0, hAt(u) + .0005); parts.push([b, shoeSole]); }   // bağcık
+    const tab = new THREE.BoxGeometry(.004, .018, .03); tab.translate(u0 - M - .008, 0, hAt(u0) - .012); parts.push([tab, shoeCam]);   // topuk şeridi
+    parts.forEach(([g]) => g.applyMatrix4(toW));
+    shoeGeos[sd] = parts;
+  }
   { // göğüs ortasında büyük logo: tişörte yansıtılmış çıkartma
     const { DecalGeometry } = await import('three/addons/geometries/DecalGeometry.js');
     const P = garmentGeos.shirt.attributes.position, p = new THREE.Vector3(); let c = null;
