@@ -6,6 +6,7 @@
 <title>Zeval · Yorgunluğu sakatlıktan önce gör</title>
 <meta name="description" content="Zeval, kas yorgunluğunu sEMG ile ölçüp sakatlıktan önce uyaran, yıkanabilir tekstil giyilebilir cihaz.">
 <meta name="theme-color" content="#101113">
+<script>(function(){var t=new URLSearchParams(location.search).get("t");if(t)document.documentElement.dataset.t=t;})();</script>
 <link rel="icon" href="logo-acik.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -134,6 +135,28 @@
     .proof { grid-template-columns:1fr; }
     section { padding:80px 0; }
   }
+
+  /* ---- tema + sade tipografi ---- */
+  :root { --mut:#6b6f76; --glass:rgba(23,24,27,.75); --chip:#24262a; --bgr:16,17,19; --floor:#141518; --camT:var(--cam); }
+  html[data-t=a] { --bg:#3A3A3A; --s1:#444444; --line:#565656; --ink:#F2F2F2; --ink2:#cfcfcf; --mut:#a3a3a3; --glass:rgba(58,58,58,.82); --chip:#4b4b4b; --bgr:58,58,58; --floor:#333333; }
+  html[data-t=b] { --bg:#F2F2F2; --s1:#ffffff; --line:#d9d9d9; --ink:#2f2f2f; --ink2:#5c5c5c; --mut:#8a8a8a; --glass:rgba(255,255,255,.85); --chip:#e6e6e6; --bgr:242,242,242; --floor:#e4e4e4; --camT:#0092a6; }
+  .disp { font-weight:600; text-transform:none; letter-spacing:-.035em; line-height:1.02; }
+  .hero h1 { font-weight:700; }
+  .c { color:var(--camT); }
+  .mono { letter-spacing:.06em; font-size:10.5px; }
+  .ch .mono.k, .three .mono { color:var(--camT); }
+  .shade { background:linear-gradient(90deg, rgba(var(--bgr),.94) 0%, rgba(var(--bgr),.6) 34%, transparent 58%); }
+  .hint, .more, .pick button small, .proof .mono, footer, .hud small { color:var(--mut); }
+  .tags span { background:var(--glass); letter-spacing:.04em; text-transform:none; font-size:11px; }
+  .tags span b { color:var(--camT); }
+  .pick button { background:var(--glass); letter-spacing:.04em; text-transform:none; font-size:12px; color:var(--ink); }
+  .pick button.on { color:var(--camT); border-color:var(--camT); }
+  .st, .bar { background:var(--chip); }
+  .hud { background:var(--glass); }
+  .brand { letter-spacing:.02em; }
+  html[data-t=b] .brand img { content:url(logo.svg); }
+
+  @media (max-width:820px) { .shade { background:linear-gradient(180deg, rgba(var(--bgr),.96) 0%, rgba(var(--bgr),.72) 30%, transparent 52%); } }
 </style>
 </head>
 <body>
@@ -239,6 +262,6 @@
 })();
 </script>
 <script type="importmap">{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js", "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/" } }</script>
-<script type="module" src="scene.js?v=38"></script>
+<script type="module" src="scene.js?v=39"></script>
 </body>
 </html>

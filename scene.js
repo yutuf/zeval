@@ -14,11 +14,13 @@ R.setPixelRatio(Math.min(devicePixelRatio, 2));
 R.toneMapping = THREE.ACESFilmicToneMapping;
 R.outputColorSpace = THREE.SRGBColorSpace;
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x101113);
-scene.fog = new THREE.Fog(0x101113, 5, 10);
+const CSSV = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const BG = new THREE.Color(CSSV('--bg') || '#101113');
+scene.background = BG;
+scene.fog = new THREE.Fog(BG, 5, 10);
 const cam = new THREE.PerspectiveCamera(30, 1, .05, 50);
 
-scene.add(new THREE.HemisphereLight(0xdfe6ee, 0x1a1b1e, .9));
+scene.add(new THREE.HemisphereLight(0xdfe6ee, new THREE.Color(CSSV('--floor') || '#1a1b1e'), .9));
 const key = new THREE.DirectionalLight(0xffffff, 2.3); key.position.set(-2, 3, 3); scene.add(key);
 const fill = new THREE.DirectionalLight(0xffffff, .6); fill.position.set(3, 1, 2); scene.add(fill);
 const rim = new THREE.DirectionalLight(0x00C8E0, 3.2); rim.position.set(2.5, 2, -3); scene.add(rim);
@@ -481,7 +483,7 @@ function size() {
 }
 addEventListener('resize', size); size();
 
-const floor = new THREE.Mesh(new THREE.CircleGeometry(3.2, 96), new THREE.MeshStandardMaterial({ color:0x141518, roughness:1 }));
+const floor = new THREE.Mesh(new THREE.CircleGeometry(3.2, 96), new THREE.MeshStandardMaterial({ color:new THREE.Color(CSSV('--floor') || '#141518'), roughness:1 }));
 floor.rotation.x = -Math.PI / 2; floor.position.z = -.7; stage.add(floor);
 const grid = new THREE.PolarGridHelper(3.2, 16, 8, 96, 0x22252a, 0x1b1d21); grid.position.z = -.7; stage.add(grid);
 
@@ -520,7 +522,7 @@ function update(dt, t, mode, q) {
 
 /* ---------- kaydırma hikâyesi: her bölümün bir kamera çekimi var ---------- */
 const chapters = [...document.querySelectorAll('[data-shot]')];
-if (Q.has('dbg')) Object.assign(window, { __elec: elecMat, __ath: athletes, __cam: cam });
+if (Q.has('dbg')) Object.assign(window, { __elec: elecMat, __ath: athletes, __cam: cam, __R: R, __scene: scene });
 const PICK = [['squat', 0, .8, -.05], ['squat', 1, .75, -.05], ['curl', 0, .8, .06, [-.75, 0, 1], .12], ['rdl', 0, .9, .1, [.35, 0, -1]]];
 let pick = 0, picked = false, pickT = 0;
 document.querySelectorAll('.pick button').forEach(b => b.addEventListener('click', () => { picked = true; setPick(+b.dataset.m); }));
