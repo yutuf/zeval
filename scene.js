@@ -54,13 +54,17 @@ const neoN = heightTex((x, S) => {                         // neopren yüz kuma�
 const loopN = heightTex((x, S) => {                        // cırt (dişi): rastgele halka dokusu
   for (let k = 0; k < 2600; k++) { x.fillStyle = `rgba(255,255,255,${.25 + Math.random() * .6})`; x.beginPath(); x.arc(Math.random() * S, Math.random() * S, 1 + Math.random() * 2.2, 0, 7); x.fill(); }
 });
-function denimTex() {                                      // 3/1 dimi kot: çivit çözgü, beyaz atkı, düzensiz iplik
-  const S = 256, c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d');
-  x.fillStyle = '#2f4f7d'; x.fillRect(0, 0, S, S);
-  for (let i = 0; i < S; i += 4) { x.fillStyle = `rgba(${20 + Math.random() * 30},${40 + Math.random() * 30},${90 + Math.random() * 40},.35)`; x.fillRect(i, 0, 3, S); }   // çözgü iplikleri
-  x.lineWidth = 1.3;
-  for (let i = -S; i < S * 2; i += 5) { x.strokeStyle = 'rgba(210,222,240,.32)'; x.beginPath(); x.moveTo(i, S); x.lineTo(i + S * .5, 0); x.stroke(); }   // dimi çizgisi
-  for (let k = 0; k < 900; k++) { x.fillStyle = `rgba(230,236,245,${Math.random() * .25})`; x.fillRect(Math.random() * S, Math.random() * S, 1, 2 + Math.random() * 3); }
+function denimTex() {                                      // yıkanmış kot: alacalı çivit, dikey iplik izleri, dimi
+  const S = 512, c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d');
+  x.fillStyle = '#2a4877'; x.fillRect(0, 0, S, S);
+  const blob = (cx, cy, r, a) => { const g = x.createRadialGradient(cx, cy, 0, cx, cy, r); g.addColorStop(0, `rgba(150,175,210,${a})`); g.addColorStop(1, 'rgba(150,175,210,0)'); x.fillStyle = g; x.fillRect(cx - r, cy - r, r * 2, r * 2); };
+  for (let k = 0; k < 60; k++) { const cx = Math.random() * S, cy = Math.random() * S, r = 30 + Math.random() * 90, a = Math.random() * .22;
+    for (const dx of [-S, 0, S]) for (const dy of [-S, 0, S]) blob(cx + dx, cy + dy, r, a); }   // yıkama alacası, kenarsız tekrar
+  for (let k = 0; k < 520; k++) { const xx = Math.random() * S, y = Math.random() * S, h = 20 + Math.random() * 120;
+    x.fillStyle = Math.random() < .55 ? `rgba(205,220,240,${.08 + Math.random() * .2})` : `rgba(10,25,60,${.1 + Math.random() * .2})`;
+    x.fillRect(xx, y, 1 + Math.random() * 1.5, h); if (y + h > S) x.fillRect(xx, y - S, 1.5, h); }   // dikey iplik izleri (slub)
+  x.lineWidth = 1.6;
+  for (let i = -S; i < S * 2; i += 6) { x.strokeStyle = 'rgba(200,214,236,.2)'; x.beginPath(); x.moveTo(i, S); x.lineTo(i + S * .35, 0); x.stroke(); }   // dimi
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; return t;
 }
 const denimN = heightTex((x, S) => { x.lineWidth = 2.2; for (let i = -S; i < S * 2; i += 5) { x.strokeStyle = 'rgba(255,255,255,.8)'; x.beginPath(); x.moveTo(i, S); x.lineTo(i + S * .5, 0); x.stroke(); } });
@@ -78,7 +82,7 @@ const elecMat = new THREE.MeshBasicMaterial({ color:0x00C8E0, transparent:true, 
 const cableM = new THREE.MeshStandardMaterial({ color:0x111214, roughness:.45 });
 const cloth = new THREE.MeshPhysicalMaterial({ vertexColors:true, roughness:.88, sheen:.8, sheenRoughness:.6, sheenColor:new THREE.Color(0x6a7079) });
 const tee = new THREE.MeshPhysicalMaterial({ color:0xE6E7E9, roughness:.92, sheen:.6, sheenRoughness:.7, sheenColor:new THREE.Color(0xffffff) });
-const denim = new THREE.MeshPhysicalMaterial({ vertexColors:true, map:rep(denimTex(), .03), normalMap:rep(denimN, .03), normalScale:new THREE.Vector2(.7, .7), roughness:.95, sheen:.7, sheenRoughness:.55, sheenColor:new THREE.Color(0x9fb6d6) });
+const denim = new THREE.MeshPhysicalMaterial({ vertexColors:true, map:rep(denimTex(), .12), normalMap:rep(denimN, .02), normalScale:new THREE.Vector2(.6, .6), roughness:.95, sheen:.7, sheenRoughness:.55, sheenColor:new THREE.Color(0x9fb6d6) });
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const Z = V(0, 0, 1);
 
@@ -448,11 +452,11 @@ new FBXLoader().load('model/zeval_atlet.fbx', async o => {
     jorts: garmentGeo(mesh, (i, p) => { const n = nameOf(i);   // bacak bantlı sporcular: bol kot şort (bant çıplak deriye)
       if (n === 'pelvis' || /spine_01/.test(n)) return p.y < pelY + .1;
       if (/thigh/.test(n)) return tAlong(p, n, n.replace('thigh', 'calf')) < .4;
-      return false; }, .008, (i, p, n) => { const k = .78 + .22 * Math.max(0, n.z) * Math.min(1, Math.max(0, (p.y - .35) / .4)); return new THREE.Color(k, k, k).getHex(); }, null,
+      return false; }, .008, (i, p, n) => { const k = .7 + .38 * Math.max(0, n.z) * Math.min(1, Math.max(0, (p.y - .3) / .35)); return new THREE.Color(Math.min(1, k), Math.min(1, k), Math.min(1, k)).getHex(); }, null,
       legTube((seg, t) => seg === 'thigh' ? .092 - .01 * t : 0)),
     jeans: garmentGeo(mesh, (i, p) => { const n = nameOf(i);
       if (n === 'pelvis' || /spine_01/.test(n)) return p.y < pelY + .1;
-      return /thigh/.test(n) || (/calf/.test(n) && p.y > .07); }, .008, (i, p, n) => { const k = .78 + .22 * Math.max(0, n.z) * Math.min(1, Math.max(0, (p.y - .35) / .4)); return new THREE.Color(k, k, k).getHex(); }, null,
+      return /thigh/.test(n) || (/calf/.test(n) && p.y > .07); }, .008, (i, p, n) => { const k = .7 + .38 * Math.max(0, n.z) * Math.min(1, Math.max(0, (p.y - .3) / .35)); return new THREE.Color(Math.min(1, k), Math.min(1, k), Math.min(1, k)).getHex(); }, null,
       legTube((seg, t) => seg === 'thigh' ? .088 - .02 * t : .066 - .004 * t)),
     shoes: garmentGeo(mesh, (i, p) => { const n = nameOf(i); return /foot|ball/.test(n) || (/calf/.test(n) && p.y < .115); },
       (i, p) => p.y < .03 ? .016 : .011,
@@ -577,9 +581,9 @@ function updateModule(t) {
   const mk = main.bands[0].mod; mk.getWorldPosition(pA); mk.getWorldQuaternion(qA).multiply(toY);
   // vitrin: kameraya bağlı, masaüstünde sağda, telefonda metnin altında
   const fwd = cam.getWorldDirection(new THREE.Vector3()), up = V(0, 1, 0).applyQuaternion(cam.quaternion), right = new THREE.Vector3().crossVectors(fwd, up);
-  const D = .7, S = mobile ? 1.35 : 2.0;
-  pB.copy(cam.position).addScaledVector(fwd, D).addScaledVector(right, mobile ? -.047 : .035).addScaledVector(up, mobile ? -.06 : -.005);
-  qB.copy(cam.quaternion).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(.62, -.55 + Math.sin(t * .5) * .12, 0)));
+  const D = .7, S = mobile ? 1.8 : 2.0;
+  pB.copy(cam.position).addScaledVector(fwd, D).addScaledVector(right, mobile ? -.038 : .035).addScaledVector(up, mobile ? -.06 : -.005);
+  qB.copy(cam.quaternion).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(.62, (mobile ? -.3 : -.55) + Math.sin(t * .5) * .1, 0)));
   Mod.g.position.lerpVectors(pA, pB, out); Mod.g.quaternion.slerpQuaternions(qA, qB, out); Mod.g.scale.setScalar(1 + (S - 1) * out);
   const r = cv.getBoundingClientRect();
   Mod.parts.forEach((q, i) => {
